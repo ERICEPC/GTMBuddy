@@ -5,7 +5,7 @@
     '08': 0, '09': 1, '10': 2, '11': 7, '12': 7, '13': 3, '14': 5,
     '15': 0, '16': 7, '17': 4, '18': 4, '19': 5, '20': 5, '21': 3,
     '22': 4, '23': 7,
-    '25': 4, '26': 5, '27': 6, '28': 5, '29': 5, '30': 4
+    '25': 4, '29': 5
   };
   const taxonomy = { scenes, primary: id => scenes[sceneByCase[id] ?? 5] };
   if (typeof module !== 'undefined') module.exports = taxonomy;

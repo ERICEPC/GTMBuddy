@@ -194,7 +194,7 @@
         + col('下层', by('下层'));
     }
     if (id === 'solutions') {
-      return intro('总览', '30+ 方案包', '按行业与场景整理，每个方案带一页图、演示界面与落地步骤。', '#/solutions/catalog', '查看全部方案')
+      return intro('总览', `${SOL.length} 个方案`, '按行业与场景查找方案，查看案例资料和在线演示。', '#/solutions/catalog', '查看全部方案')
         + col('按分类看', link('#/solutions/catalog', '行业方案', '医疗、教育、制造、金融等行业') + link('#/solutions/catalog?industry=' + encodeURIComponent('企业服务场景'), '企业服务场景', '销售、客服、人力、开发等通用场景'))
         + col('找方案', link('#/solutions/catalog', '方案目录', '搜索、按行业筛选全部方案') + link('#/buddies/nx', 'N + X 的小浣熊', '行业与场景应用接在同一套底座上'));
     }
@@ -604,7 +604,7 @@
     ['形态', '私有化，八个模块', '云平台，可私有化', '云平台，可私有化', '云平台', '云平台，可私有化', '开源', '开源 ＋ 企业版'],
     ['开箱即用的业务应用', '● 四款小浣熊', '◐', '◐', '◐', '◐', '◐', '○'],
     ['应用开发、运维、迭代一条线', '●', '◐', '◐', '◐', '◐', '◐', '◐'],
-    ['应用模版 ＋ 智能体技能复用', '● 30+ 行业与场景', '◐', '◐', '◐', '◐', '○', '◐'],
+    ['应用模版 ＋ 智能体技能复用', `● ${SOL.length} 个方案`, '◐', '◐', '◐', '◐', '○', '◐'],
     ['一线员工零代码做完整应用', '●', '◐', '◐', '◐', '◐', '◐', '◐'],
     ['四层记忆与自优化', '●', '◐', '◐', '◐', '○', '○', '◐'],
     ['资源统一监管控，多模型不绑云', '●', '◐', '◐', '◐', '◐', '◐', '●'],
@@ -757,7 +757,7 @@
   <h2 class="w-h2">帮企业把智能体<em>用起来、管得住、越用越好</em></h2>
   <p class="w-lead">小浣熊企服版是商汤面向企业的智能体产品：一套 Agent OS 底座，加上开箱即用的岗位应用和行业方案，装在企业自己的环境里。</p>
   <div class="need3 mt-l">${[
-    ['用起来', '员工打开就能用的岗位应用，接上企业知识与业务系统，干活有结果。', '四款小浣熊 · 30+ 方案包', '002-office'],
+    ['用起来', '员工打开就能用的岗位应用，接上企业知识与业务系统，干活有结果。', `四款小浣熊 · ${SOL.length} 个方案`, '002-office'],
     ['管得住', '人和智能体都在册，权限、模型用量、每一步操作都看得见、查得到。', '统一身份 · Nexus · 审计', '040-security'],
     ['越用越好', '做过的事沉淀成记忆、模版和技能，下一个项目直接复用。', 'MemoryHub · 资源市场', '035-project']
   ].map((x) => `<div><i class="need-ic" style="background-image:url(${emo(x[3])})"></i><h3>${x[0]}</h3><p>${x[1]}</p><span>${x[2]}</span></div>`).join('')}<div class="need3-eq"><b>小浣熊企服版</b><small>企业真正的 AI 伙伴，业务场景即刻落地</small></div></div>
@@ -811,7 +811,7 @@
   <h2 class="w-h2">个人工具管提效，Agent OS 管企业</h2>
   <div class="cmp3 mt-l"><div class="cmp-h"><span></span><span>个人桌面 AI 工具</span><span>通用智能体搭建平台</span><span class="me">Agent OS</span></div>${[
     ['谁在用', '员工个人', '开发者', '一线员工、业务部门、开发者、IT'],
-    ['开箱即用的业务应用', '无', '需自己搭', '四款小浣熊 ＋ 30+ 方案包'],
+    ['开箱即用的业务应用', '无', '需自己搭', `四款小浣熊 ＋ ${SOL.length} 个方案`],
     ['记忆与成果归属', '留在个人电脑', '各应用各存', '进企业租户，带版本，人走资产在'],
     ['身份与权限', '各工具各一套', '平台内一套', '全平台一套账号，一切皆插件'],
     ['模型与用量', '个人自选自付', '按应用统计', '记到应用、智能体、人三层'],
@@ -1446,7 +1446,7 @@
     <div class="catalog-pitch">
     ${kick('行业与场景')}
     <h1 id="solutions-title">让每个业务场景<br>找到 <em>AI 落地方式</em></h1>
-    <p>30+ 行业和场景智能体解决方案包，按行业、场景和关键词查找，每个方案带演示界面与落地步骤。</p>
+    <p>按行业、场景或关键词查找方案，查看演示界面与落地步骤。</p>
     <div class="case-entry"><a class="btn catalog-overview-open" href="#/solutions/catalog">浏览方案目录 <span aria-hidden="true">↓</span></a><a class="lk" href="#/solutions/how">方案怎么用 →</a></div>
     </div>
     <figure class="industry-visual oshow" data-rotation aria-label="行业场景轮播">
@@ -2568,7 +2568,7 @@
         render: () => `${kick('怎么对客销售')}<h2 class="w-h2">按客户需求确定项目的试点与推广范围</h2>
   <div class="seg2">${B.segments.map((g) => `<div><div class="pic" style="background-image:url(${A}${g.img})"><span>${esc(g.k)}</span></div><div class="bd"><small>主推</small><h3>${esc(g.p)}</h3><p>${esc(g.d)}</p></div></div>`).join('')}</div>
   <div class="sell4">${B.sell.map(([number, title, description, art]) => `<div class="partner-illustrated-card">${cardIllustration(art)}<b>${esc(number)}</b><h4>${esc(title)}</h4><p>${esc(description)}</p></div>`).join('')}</div>
-  <p class="mt"><a class="btn" href="#/solutions">看 30+ 方案包</a> <a class="btn" href="${GTM_PATH}">去 GTM 知识库备材料</a></p>
+  <p class="mt"><a class="btn" href="#/solutions">查看全部方案</a> <a class="btn" href="${GTM_PATH}">去 GTM 知识库备材料</a></p>
 `
       },
       { id: 'value', className: 'w-sec tint', wide: true,
