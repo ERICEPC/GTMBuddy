@@ -1,0 +1,57 @@
+/* Shared backgrounds for the hero, catalogue content and full-width sections. */
+:root {
+  --section-line: rgb(15 30 61 / .042);
+  --section-grid: 44px;
+  --section-paper: #f7f8fa;
+  --section-mist: #eef1f5;
+  --section-contact: #0f1e3d;
+}
+body:not(.in-app) {
+  --bg: var(--section-paper);
+  --bg-2: #eef1f5;
+  --panel-3: #e4eaf3;
+  --ink: #2b3445;
+  --ink-2: #5b6578;
+  --muted: #5b6578;
+  --line: #e3e7ee;
+  --line-2: #c3cad6;
+  --console: #0f1e3d;
+  --console-2: #0f1e3d;
+  --console-ink: #e4eaf3;
+  --console-line: #23406e;
+}
+body:not(.in-app) > #root > .hd:not(.hd-intro) { background-color: #f7f8faf5; }
+.site-main [data-section-tone="paper"] { background-color: var(--section-paper); }
+.site-main [data-section-tone="mist"] { background-color: var(--section-mist); }
+.site-main [data-section-tone="white"] { background-color: var(--panel); }
+
+.grid-bg,
+.site-main [data-section-tone="paper"],
+.site-main [data-section-tone="mist"],
+body:not(.in-app) .ft {
+  background-image: linear-gradient(var(--section-line) 1px, transparent 1px),
+                    linear-gradient(90deg, var(--section-line) 1px, transparent 1px);
+  background-size: var(--section-grid) var(--section-grid);
+  background-position: 0 0;
+  background-repeat: repeat;
+}
+
+.site-main .deploy[data-section-tone] { color: var(--ink); }
+.site-main .deploy[data-section-tone]::before { background: none; }
+.site-main .deploy[data-section-tone] :is(.w-h2, .steps4 h3) { color: var(--ink) !important; }
+.site-main .deploy[data-section-tone] :is(.w-lead, .steps4 p) { color: var(--ink-2); }
+.site-main .deploy[data-section-tone] .steps4 > div {
+  background: var(--site-glass-card, var(--panel));
+  border-color: var(--line);
+  -webkit-backdrop-filter: var(--site-glass-blur, none);
+  backdrop-filter: var(--site-glass-blur, none);
+}
+.site-main .deploy[data-section-tone] .steps4 b { color: var(--red-deep); }
+/* Every marketing page ends with the same contact surface. */
+.site-main > #contact[data-section-tone="contact"] {
+  background: var(--section-contact) !important;
+  color: var(--console-ink);
+}
+.site-main > #contact[data-section-tone="contact"] h2 { color: #ffffff; }
+
+body:not(.in-app) .ft { background-color: var(--section-mist); }

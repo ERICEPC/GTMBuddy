@@ -1,0 +1,136 @@
+/* Architecture is grouped by function. Keep every module name fully visible. */
+#arch .arch-window { background: #ffffff; border: 1px solid #ffffffed; border-radius: 18px; overflow: hidden; }
+#arch .arch-window > .bar { min-height: 34px; background: var(--console); }
+#arch .arch-window-body { padding: 20px; background: #ffffff; }
+#arch .arch-window-body > .arch { margin: 0; }
+#arch .arch { grid-template-columns: minmax(0, 2.25fr) minmax(240px, .9fr); align-items: start; gap: 24px; }
+#arch .stack { min-width: 0; gap: 10px; }
+#arch .layer {
+  --arch-tint: var(--glass-hue);
+  display: grid;
+  grid-template-columns: minmax(140px, .7fr) minmax(0, 2fr);
+  align-items: center;
+  gap: 16px;
+  padding: 14px 18px;
+  min-width: 0;
+  width: 100%;
+  border-radius: 14px;
+}
+#arch .layer:not(.on) {
+  background: linear-gradient(180deg, #ffffffc7, #ffffff45), radial-gradient(ellipse at 3% 100%, rgb(var(--arch-tint) / .38), transparent 83%), #ffffff82;
+  border-color: #ffffffdf;
+  box-shadow: inset 0 1px 1px #ffffff, 0 5px 15px #0f1e3d0c;
+  -webkit-backdrop-filter: var(--site-glass-blur, blur(14px));
+  backdrop-filter: var(--site-glass-blur, blur(14px));
+}
+#arch .layer.ext { border-style: solid; }
+#arch .layer .nm { min-width: 0; font-size: 16px; line-height: 1.5; overflow-wrap: normal; }
+#arch .layer .nm small { display: block; font-size: 11.5px; line-height: 1.5; margin-top: 4px; }
+#arch .layer .its { display: flex; flex-wrap: wrap; min-width: 0; gap: 7px; }
+#arch .layer .its > span {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  min-height: 32px;
+  padding: 5px 9px;
+  border: 1px solid #ffffff9c;
+  border-radius: 8px;
+  background: #ffffff70;
+  font-size: 12px;
+  line-height: 1.5;
+  white-space: normal;
+  overflow: visible;
+  word-break: normal;
+}
+#arch .layer[data-l="cap"] .its { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+#arch .layer[data-l="base"] .its { display: grid; grid-template-columns: .65fr 1.6fr 1.15fr; }
+#arch .layer[data-l="base"] .its > span { padding-inline: 7px; }
+#arch .layer.on .nm small { color: #e3e7ee; }
+#arch .layer.on .its > span { color: #ffffff; background: #ffffff14; border-color: #ffffff24; }
+#arch .layer:focus-visible { outline: 2px solid var(--red); outline-offset: 3px; }
+#arch .side.card { min-width: 0; padding: 22px; border-radius: 16px; align-self: start; margin: 0; position: static; }
+#arch .side h3 { font-size: 21px; line-height: 1.4; }
+#arch .side .tags { display: flex; flex-wrap: wrap; gap: 6px; }
+#arch .side .tags > span { white-space: normal; }
+#modules .module-blueprint .frame { width: min(100%, 1050px); margin-inline: auto; background: #ffffff; }
+#modules .module-blueprint .frame > .bar { min-height: 32px; background: var(--console); }
+.module-map-hint { margin-inline-start: auto; }
+.module-map-scroll { overflow-x: auto; scrollbar-width: thin; }
+.module-map { position: relative; }
+.module-map > img { display: block; width: 100%; height: auto; }
+.module-map > nav { position: absolute; inset: 0; }
+.module-map a {
+  --map-recess: #0f1e3d;
+  --map-ring: #e4eaf3;
+  position: absolute;
+  inset-inline-start: calc(var(--x) * 100% / var(--map-width));
+  inset-block-start: calc(var(--y) * 100% / var(--map-height));
+  inline-size: calc(var(--width) * 100% / var(--map-width));
+  block-size: calc(var(--height) * 100% / var(--map-height));
+  border-radius: 6px;
+  -webkit-tap-highlight-color: transparent;
+}
+.module-map a.map-buddy { --map-recess: #8fa2c2; --map-ring: #23406e; }
+/* Crop the same diagram inside each link so the tile and its lettering move together. */
+.module-map a::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  opacity: 0;
+  background-image: var(--map-image);
+  background-repeat: no-repeat;
+  background-size: calc(var(--map-width) * 100% / var(--width)) calc(var(--map-height) * 100% / var(--height));
+  background-position: calc(var(--x) * 100% / (var(--map-width) - var(--width))) calc(var(--y) * 100% / (var(--map-height) - var(--height)));
+  transition: transform 90ms ease-out, filter 90ms ease-out;
+}
+.module-map a:is(:hover, :focus-visible)::before {
+  opacity: 1;
+  box-shadow: inset 0 0 0 2px var(--map-ring);
+  filter: brightness(1.08);
+}
+.module-map a:focus-visible { outline: 2px solid var(--map-ring); outline-offset: 2px; }
+.module-map a:is(:active, .is-pressed) { background: var(--map-recess); }
+.module-map a:is(:active, .is-pressed)::before {
+  opacity: 1;
+  transform: translateY(2px) scale(.96, .9);
+  filter: brightness(.79);
+  box-shadow: inset 0 4px 6px #0f1e3d85, inset 0 0 0 1px var(--map-ring);
+}
+#modules .md-nav {
+  --md-gap: 10px;
+  gap: var(--md-gap);
+  grid-auto-columns: calc((100% - 3 * var(--md-gap)) / 4);
+  scroll-snap-type: x mandatory;
+}
+#modules .md-nav > a { scroll-snap-align: none; }
+#modules .md-nav > a:nth-child(4n + 1) { scroll-snap-align: start; scroll-snap-stop: always; }
+
+@media (max-width: 700px) {
+  .module-map { min-inline-size: 720px; }
+  #modules .md-nav { --md-gap: 6px; grid-area: 1 / 1 / 2 / -1; }
+  #modules .md-nav a { padding: 7px 4px; font-size: 12px; overflow-wrap: anywhere; }
+  #modules .md-scroll { grid-area: 2 / 1; }
+  #modules .md-scroll:last-child { grid-column: 3; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .module-map a::before { transition: none; }
+}
+@media (max-width: 980px) {
+  #arch .arch { grid-template-columns: minmax(0, 1fr); }
+  #arch .layer { grid-template-columns: minmax(124px, .8fr) minmax(0, 2fr); gap: 10px; padding: 12px; }
+}
+@media (max-width: 600px) {
+  #arch .arch-window-body { padding: 12px; }
+  #modules .module-blueprint .frame { width: 100%; }
+  #arch .layer { grid-template-columns: minmax(0, 1fr); gap: 9px; }
+  #arch .layer .nm { display: flex; align-items: baseline; flex-wrap: wrap; gap: 8px; }
+  #arch .layer .nm small { margin-top: 0; }
+  #arch .layer[data-l="base"] .its { grid-template-columns: minmax(0, 1fr); }
+  #arch .layer .its > span { min-height: 34px; }
+}
+@media (prefers-reduced-transparency: reduce), print {
+  #arch .layer:not(.on) { background: #e4eaf3; -webkit-backdrop-filter: none; backdrop-filter: none; }
+}

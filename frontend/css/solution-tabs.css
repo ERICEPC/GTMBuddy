@@ -1,0 +1,55 @@
+/* Shared product and solution tab layout. */
+.site-main .tabs2 {
+  display: flex;
+  gap: var(--action-gap);
+  margin: 0;
+  padding: 7px 2px 9px;
+  border: 0;
+  overflow: auto;
+}
+.site-main .tabs2 > button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-block-size: 34px;
+  min-inline-size: 0;
+  margin: 0;
+  padding: 0 15px;
+  white-space: nowrap;
+  font: 600 14px/1 var(--sans);
+}
+.site-main .tabs2 > button::before {
+  content: "";
+  inline-size: 16px;
+  block-size: 16px;
+  flex: none;
+  background: currentColor;
+  mask: var(--tab-icon) center / contain no-repeat;
+  -webkit-mask: var(--tab-icon) center / contain no-repeat;
+}
+@media (max-width: 900px) {
+  .site-main .tabs2 { gap: 5px; }
+  .site-main .tabs2 > button { flex: 1; padding: 0; gap: 4px; font-size: 13px; }
+}
+@media (max-width: 550px) {
+  .site-main .tabs2 > button::before { display: none; }
+  .site-main .tabs2 > button { font-size: clamp(11px, 3.45vw, 14px); }
+}
+.site-main .tabs2 [data-tab="files"] { --tab-icon: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-width%3D%221.9%22%20stroke-linejoin%3D%22round%22%20stroke-linecap%3D%22round%22%3E%3Crect%20x%3D%222%22%20y%3D%224%22%20width%3D%2220%22%20height%3D%2216%22%20rx%3D%224%22/%3E%3Cpath%20d%3D%22M10%209l5%203-5%203z%22/%3E%3C/svg%3E"); }
+.site-main .tabs2 [data-tab="ui"] { --tab-icon: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-width%3D%221.9%22%20stroke-linejoin%3D%22round%22%20stroke-linecap%3D%22round%22%3E%3Crect%20x%3D%223%22%20y%3D%223%22%20width%3D%2218%22%20height%3D%2218%22%20rx%3D%223%22/%3E%3Cpath%20d%3D%22M3%209h18M10%209v12%22/%3E%3C/svg%3E"); }
+.site-main .tabs2 [data-tab="pdf"] { --tab-icon: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-width%3D%221.9%22%20stroke-linejoin%3D%22round%22%20stroke-linecap%3D%22round%22%3E%3Cpath%20d%3D%22M14%202H5v20h14V7l-5-5v6h5M9%2012h6m-6%204h4%22/%3E%3C/svg%3E"); }
+.site-main .tabs2 [data-tab="demo"] { --tab-icon: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-width%3D%221.9%22%20stroke-linejoin%3D%22round%22%20stroke-linecap%3D%22round%22%3E%3Crect%20x%3D%222%22%20y%3D%223%22%20width%3D%2220%22%20height%3D%2214%22%20rx%3D%222%22/%3E%3Cpath%20d%3D%22M12%2017v4m-5%200h10%22/%3E%3C/svg%3E"); }
+.site-main .tabs2 [data-tab="about"] { --tab-icon: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-width%3D%221.9%22%20stroke-linejoin%3D%22round%22%20stroke-linecap%3D%22round%22%3E%3Ccircle%20cx%3D%2212%22%20cy%3D%2212%22%20r%3D%229%22/%3E%3Cpath%20d%3D%22M12%2011v5m0-9v.5%22/%3E%3C/svg%3E"); }
+
+/* Standalone instances may be narrower than the viewport. */
+.site-main .tabs2 { container: media-tabs / inline-size; }
+@container media-tabs (max-width: 490px) {
+  .site-main .tabs2 > button { flex: 1; gap: 4px; padding-inline: 0; white-space: normal; overflow-wrap: anywhere; }
+  .site-main .tabs2 > button::before { display: none; }
+}
+@media (min-width: 901px) {
+  @container media-tabs (max-width: 360px) {
+    .site-main .tabs2 > button { font-size: clamp(11px, 4.2cqw, 14px); }
+  }
+}

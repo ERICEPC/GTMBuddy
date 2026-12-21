@@ -1,0 +1,49 @@
+.material-access, .preview-end > div {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  min-width: 0;
+}
+.bx-page-toolbar > .material-access { margin-inline-start: auto; }
+.sx-case-player > .material-access { justify-self: end; }
+.preview-video { position: relative; }
+.preview-end {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: grid;
+  gap: 10px;
+  place-content: center;
+  justify-items: center;
+  padding: 12px;
+  text-align: center;
+  background: rgb(19 15 13 / .88);
+  border-radius: 10px;
+  color: white;
+  font-size: 14px;
+}
+.preview-end[hidden] { display: none; }
+.bx-video .preview-end { grid-row: 2 / 3; grid-column: 1 / 2; }
+.preview-end strong { font-size: clamp(18px, 2vw, 26px); color: white; }
+@media (max-width: 760px) {
+  .bx-page-toolbar:has(.material-access) { justify-content: center; }
+  .bx-page-toolbar > .material-access,
+  .bx-page-toolbar .bx-material-actions:has(.material-access) {
+    margin-inline: auto;
+    justify-content: center;
+  }
+  .preview-end { font-size: 12px; gap: 6px; }
+  .sx-demo-actions:has([data-access-login], [download]) { flex-wrap: wrap; flex: 0 1 auto; justify-content: end; }
+}
+
+[data-onepage-zoom] { cursor: zoom-in; }
+[data-onepage-zoom]:focus-visible { outline: 2px solid #976334; outline-offset: -2px; }
+.demo-gate {
+  display: grid; place-items: center; min-height: min(320px, 44vh);
+  height: 100%; width: 100%; border-radius: 14px;
+  background: radial-gradient(ellipse at top, #fff, #faf2e8);
+  border: 1px solid #eadbcb;
+}
+:is(.demo-gate, .preview-end, .flow-cases) .afd-org-login { min-height: 42px; padding: 0 32px; font-size: 15px; font-weight: 600; }

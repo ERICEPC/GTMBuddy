@@ -1,0 +1,85 @@
+/* First problem card only. The eight frames animate the mascot's waving paw. */
+.mascot-demo {
+  position: relative;
+  display: block;
+  width: 56px;
+  height: 56px;
+  z-index: 2;
+}
+.prob > div:has(.mascot-demo.is-speaking) { position: relative; z-index: 5; }
+.mascot-demo-button {
+  position: relative;
+  display: block;
+  width: 56px;
+  height: 56px;
+  padding: 0;
+  border: 0;
+  border-radius: 14px;
+  background: transparent;
+  -webkit-tap-highlight-color: transparent;
+}
+.mascot-demo-button:focus-visible { outline: 2px solid var(--red); outline-offset: 5px; }
+.mascot-demo-fallback, .mascot-demo-frames {
+  position: absolute;
+  inset: -6px;
+  width: 68px;
+  height: 68px;
+  max-width: none;
+}
+.mascot-demo-frames {
+  display: none;
+  background: url('../assets/emoji/002-office-wave.webp') no-repeat 0 0 / 400% 200%;
+  animation: mascot-wave 1.6s step-end infinite;
+  animation-play-state: paused;
+}
+.mascot-demo.is-ready .mascot-demo-frames { display: block; }
+.mascot-demo.is-ready .mascot-demo-fallback { visibility: hidden; }
+.mascot-demo.is-playing .mascot-demo-frames { animation-play-state: running; }
+.mascot-demo-speech {
+  position: absolute;
+  left: -8px;
+  bottom: calc(100% + 10px);
+  display: flex;
+  flex-direction: column;
+  width: min(230px, calc(100vw - 64px));
+  padding: 10px 13px;
+  border: 1px solid var(--line-2);
+  border-radius: 12px 12px 12px 4px;
+  background: var(--panel);
+  color: var(--ink);
+  box-shadow: 0 6px 18px rgb(15 30 61 / 9%);
+  pointer-events: none;
+  cursor: default;
+  animation: mascot-speech-in .18s ease-out both;
+}
+.mascot-demo-speech::after {
+  content: '';
+  position: absolute;
+  left: 27px;
+  bottom: -7px;
+  width: 12px;
+  height: 12px;
+  border-right: 1px solid var(--line-2);
+  border-bottom: 1px solid var(--line-2);
+  background: var(--panel);
+  transform: rotate(45deg);
+}
+.mascot-demo-words { font-size: 14px; line-height: 1.65; font-weight: 400; }
+.mascot-demo.is-typing .mascot-demo-words::after { content: ''; display: inline-block; width: 1px; height: 1em; margin-left: 2px; background: var(--red-deep); vertical-align: -.12em; }
+@keyframes mascot-wave {
+  0%, 100% { background-position: 0 0; }
+  12.5% { background-position: 33.333333% 0; }
+  25% { background-position: 66.666667% 0; }
+  37.5% { background-position: 100% 0; }
+  50% { background-position: 0 100%; }
+  62.5% { background-position: 33.333333% 100%; }
+  75% { background-position: 66.666667% 100%; }
+  87.5% { background-position: 100% 100%; }
+}
+@keyframes mascot-speech-in {
+  from { opacity: 0; transform: translateY(5px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .mascot-demo-frames, .mascot-demo-speech { animation: none; }
+}

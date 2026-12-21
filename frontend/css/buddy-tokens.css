@@ -1,0 +1,112 @@
+/* 小浣熊企服版 · Buddy 界面基座 · 设计变量（raccoon-ui-kit 0.6.3，2026-11-17）
+ * 新版项目小浣熊 UI 是四款 Buddy、知识库、MaaS 的最终用户界面与 X 平台工作台使用端的统一标准。
+ * 取值来自项目小浣熊前端（modules/buddy-project/app/frontend：pc-tokens.css 之上叠 feishu-skin.css 之后实际生效的值），
+ * 逐项出处见 README.md「设计变量」一节。本文件只在 :root 上声明 --buddy-* 变量，不写选择器样式。
+ * 0.2.0：状态色（成功、警示、危险、强调、青色）与占位文字加深，字色在白底与各自浅色底上对比度都不低于 4.5。
+ * 改值要同时改 src/tokens.js，tests/tokens.test.mjs 核对两边一致。 */
+:root {
+  /* 主色与交互 */
+  --buddy-primary: #23406e;
+  --buddy-primary-hover: #8fa2c2;
+  --buddy-primary-active: #23406e;
+  --buddy-selected: #f7f8fa;
+  --buddy-selected-strong: #f3f6fa;
+  --buddy-hover: #f7f8fa;
+  --buddy-focus: #8fa2c2;
+  --buddy-on-primary: #ffffff;
+
+  /* 底色、文字、分隔线 */
+  --buddy-background: #ffffff;
+  --buddy-surface: #ffffff;
+  --buddy-surface-subtle: #f7f8fa;
+  --buddy-surface-sunken: #f7f8fa;
+  --buddy-ink: #0f1e3d;
+  --buddy-secondary: #5b6578;
+  --buddy-muted: #8a94a6;
+  --buddy-placeholder: #8a94a6;
+  --buddy-line: #eef1f5;
+  --buddy-line-strong: #e3e7ee;
+  --buddy-overlay: #0f1e3d40;
+
+  /* 状态色：正文字色与浅色底成对使用 */
+  --buddy-danger: #e5242b;
+  --buddy-danger-soft: #fff6f6;
+  --buddy-warning: #e5242b;
+  --buddy-warning-soft: #e4eaf3;
+  --buddy-success: #0f1e3d;
+  --buddy-success-soft: #e4eaf3;
+  --buddy-neutral: #5b6578;
+  --buddy-neutral-soft: #f7f8fa;
+  --buddy-accent: #8fa2c2;
+  --buddy-accent-soft: #f3f6fa;
+  --buddy-teal: #0f1e3d;
+  --buddy-teal-soft: #e4eaf3;
+  --buddy-tag: #23406e;
+  --buddy-tag-soft: #f3f6fa;
+
+  /* 侧栏 */
+  --buddy-sidebar: #ffffff;
+  --buddy-sidebar-ink: #0f1e3d;
+  --buddy-sidebar-group: #8a94a6;
+  --buddy-sidebar-hover: #f7f8fa;
+  --buddy-sidebar-active: #f7f8fa;
+  --buddy-sidebar-line: #eef1f5;
+  --buddy-workspace-mark: #8a94a6;
+  --buddy-workspace-mark-soft: #e3e7ee;
+  --buddy-avatar-from: #8fa2c2;
+  --buddy-avatar-to: #23406e;
+
+  /* 模块标识：圆角方形实色底 + 白色图标，只用在菜单与页头的模块图标上 */
+  --buddy-module-orange: #e5242b;
+  --buddy-module-purple: #8fa2c2;
+  --buddy-module-violet: #23406e;
+  --buddy-module-blue: #23406e;
+  --buddy-module-royal: #23406e;
+  --buddy-module-sky: #23406e;
+  --buddy-module-indigo: #8fa2c2;
+  --buddy-module-steel: #23406e;
+  --buddy-module-green: #23406e;
+  --buddy-module-cyan: #23406e;
+  --buddy-module-teal: #23406e;
+  --buddy-module-red: #e5242b;
+  --buddy-module-navy: #0f1e3d;
+  --buddy-module-default: #8fa2c2;
+  --buddy-module-ink: #ffffff;
+  --buddy-module-size: 20px;
+
+  /* 尺寸 */
+  --buddy-radius-control: 6px;
+  --buddy-radius-item: 8px;
+  --buddy-radius-panel: 12px;
+  --buddy-radius-pill: 18px;
+  --buddy-topbar-height: 56px;
+  --buddy-nav-width: 280px;
+  --buddy-nav-width-collapsed: 56px;
+  --buddy-nav-item-height: 34px;
+  --buddy-radius-tag: 4px;
+  --buddy-radius-search: 20px;
+  --buddy-control-height: 32px;
+  --buddy-button-height: 34px;
+  --buddy-page-gutter: 16px;
+  --buddy-card-padding: 16px;
+  --buddy-block-gap: 12px;
+  --buddy-shadow-popup: 0 8px 32px #0f1e3d1F;
+  --buddy-shadow-card: none;
+
+  /* 字体与字号（正文 14/22、辅助 12、页标题 18/28、指标 24） */
+  --buddy-font: -apple-system, BlinkMacSystemFont, "PingFang SC", "Noto Sans CJK SC", "Microsoft YaHei", "Segoe UI", sans-serif;
+  --buddy-text-small: 12px;
+  --buddy-text-caption: 13px;
+  --buddy-text-body: 14px;
+  --buddy-text-section: 15px;
+  --buddy-text-title: 16px;
+  --buddy-text-page: 18px;
+  --buddy-text-metric: 24px;
+
+  /* 图表序列 */
+  --buddy-chart-1: #23406e;
+  --buddy-chart-2: #23406e;
+  --buddy-chart-3: #8fa2c2;
+  --buddy-chart-4: #e5242b;
+  --buddy-chart-5: #8a94a6;
+}

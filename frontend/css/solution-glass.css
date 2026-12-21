@@ -1,0 +1,27 @@
+#sxSeg { background: #e3e7ee73; }
+/* 磨砂效果只作用于视频背板及播放键。 */
+#sxTab .sx-material-viewport:has(video, .sx-case-poster) {
+  border-radius: 14px;
+  background: linear-gradient(155deg, #ffffffa6, transparent 44%, #ffffff45),
+              radial-gradient(ellipse at 0 65%, rgb(var(--glass-hue, 117 172 148) / .44), transparent 62%),
+              radial-gradient(ellipse at 100% 25%, rgb(var(--glass-glow, 156 195 185) / .50), transparent 64%), #ffffff61;
+  -webkit-backdrop-filter: blur(18px) saturate(125%);
+  backdrop-filter: blur(18px) saturate(125%);
+  box-shadow: inset 0 0 0 1px #ffffffed, inset 0 2px 4px #fff9, 0 0 0 1px #0f1e3d12;
+}
+#sxTab .sx-material-preview :is(video, .sx-case-poster) { box-shadow: 0 4px 14px #0f1e3d1a; }
+#sxTab .sx-preview-play {
+  background: linear-gradient(145deg, #ffffff47, transparent 60%), #0f1e3dbe;
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+  box-shadow: inset 0 1px 2px #ffffff99, 0 4px 14px #0f1e3d40;
+}
+#sxTab .sx-preview-play:hover, #sxTab .sx-case-poster:hover .sx-preview-play { background-color: #0f1e3def; }
+
+@media (prefers-reduced-transparency: reduce), print {
+  #sxTab .sx-material-viewport:has(video) {
+    background: #ffffff;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}

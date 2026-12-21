@@ -1,0 +1,60 @@
+/* Natural quadruped crawl, supported side roll and seated rest. Each atlas is 4 × 4. */
+.kf-pet { position: fixed; inset: 0 auto auto 0; z-index: 70; width: 128px; height: 144px; color: #0f1e3d; isolation: isolate; --pet-popover-left: -48px; --pet-tail-left: 112px; }
+.kf-pet[hidden], .kf-pet [hidden] { display: none !important; }
+#kfPet #kfFab { position: absolute; z-index: 1; inset: 0; display: flex; align-items: center; justify-content: center; width: 100%; height: 100%; padding: 0; border: 0; border-radius: 0; background: transparent; color: inherit; box-shadow: none; touch-action: none; cursor: grab; }
+#kfPet button { font-family: inherit; -webkit-tap-highlight-color: transparent; }
+#kfPet button:focus-visible { outline: 3px solid #23406e; outline-offset: 3px; border-radius: 12px; }
+.kf-pet-character { position: relative; display: block; width: 128px; height: 144px; transform-origin: center bottom; pointer-events: none; }
+
+.kf-pet-sprite { position:absolute; left:0; bottom:6px; width:100%; aspect-ratio:1; pointer-events:none;
+  background: url('../assets/img/icon_kefu.webp') center/contain no-repeat;
+  filter:drop-shadow(0 4px 3px #0f1e3d20); }
+.kf-pet[data-renderer="natural"] .kf-pet-sprite {
+  background-image:url('../assets/img/buddy-natural-crawl-v1.webp'); background-size:400% 400%;
+  background-position:0 100%;
+}
+.kf-pet[data-direction="left"] .kf-pet-sprite { transform:scaleX(-1); }
+.kf-pet-shadow { position: absolute; left: 30px; bottom: 9px; width: 68px; height: 10px; border-radius: 50%; background: #0f1e3d1b; filter: blur(4px); pointer-events: none; }
+.kf-pet-settings { position: absolute; top: 16px; right: 1px; z-index: 3; display: grid; place-items: center; width: 24px; height: 24px; padding: 0; border: 1px solid #e4eaf3; border-radius: 50%; background: #ffffffeb; color: #23406e; font-size: 18px; cursor: pointer; opacity: 0; transition: opacity .15s; }
+.kf-pet:hover .kf-pet-settings, .kf-pet:focus-within .kf-pet-settings { opacity: 1; }
+.kf-pet-bubble, .kf-pet-menu { position: absolute; left: var(--pet-popover-left); bottom: calc(100% - 3px); box-sizing: border-box; width: min(176px, calc(100vw - 24px)); border: 1px solid #e4eaf3; border-radius: 13px; background: #fffffff5; box-shadow: 0 5px 18px #0f1e3d10; }
+.kf-pet-bubble { z-index: 2; display: block; padding: 9px 11px; text-align: left; color: #0f1e3d; font-size: 13px; line-height: 1.55; cursor: pointer; }
+.kf-pet-bubble::after { content: ''; position: absolute; left: clamp(12px, var(--pet-tail-left), 150px); bottom: -5px; width: 8px; height: 8px; border-right: 1px solid #e4eaf3; border-bottom: 1px solid #e4eaf3; background: #ffffff; transform: rotate(45deg); }
+.kf-pet-bubble:hover { border-color: #fdecec; }
+#kfPetQuestion { display: block; overflow-wrap: anywhere; }
+#kfPetQuestion > span { display: inline-block; white-space: pre; transform-origin: center 70%; }
+#kfPetQuestion.kf-question-pop > span { animation: kf-letter-pop .38s cubic-bezier(.2,.75,.3,1.25) both; animation-delay: calc(var(--char-index) * 38ms); }
+.kf-pet-menu { z-index: 4; padding: 12px; }
+.kf-pet-menu b { display: block; padding: 0 5px 6px; font-size: 12px; }
+.kf-pet-menu button { display: block; width: 100%; padding: 8px 6px; border: 0; border-radius: 7px; background: transparent; text-align: left; color: #23406e; font-size: 12px; cursor: pointer; }
+.kf-pet-menu button:hover, .kf-pet-menu button[aria-pressed="true"] { background: #f3f6fa; color: #e5242b; }
+.kf-pet-menu button:disabled { opacity: .4; cursor: default; }
+.kf-pet-menu small { display: block; margin-top: 6px; padding: 8px 5px 0; border-top: 1px solid #eef1f5; font-size: 10px; color: #8a94a6; }
+.kf-pet[data-below="true"] :is(.kf-pet-bubble, .kf-pet-menu) { top: calc(100% - 3px); bottom: auto; }
+.kf-pet[data-below="true"] .kf-pet-bubble::after { top: -5px; bottom: auto; transform: rotate(225deg); }
+.kf-pet[data-state="sleep"] .kf-pet-character::after { content: 'z Z'; position: absolute; right: 10px; top: 28px; color: #23406e; font: 650 15px/1 Georgia, serif; letter-spacing: 3px; animation: kf-sleep 2.6s ease-in-out infinite; }
+.kf-pet.kf-pet-dragging #kfFab { cursor: grabbing; }
+.kf-pet.kf-pet-dragging .kf-pet-character { transform: rotate(-6deg); }
+/* 对话只保留右上关闭按钮。快捷问题横排，保留触摸滚动和键盘访问。 */
+.kf .top { height: 34px; min-height: 34px; padding: 2px 10px; border: 0; justify-content: flex-end; }
+.kf .top .x { display: grid; place-items: center; width: 30px; height: 30px; margin: 0; padding: 0; border: 0; border-radius: 50%; font-size: 23px; line-height: 1; }
+.kf .top .x:hover { background: #f3f6fa; color: #0f1e3d; }
+.kf-quick-shell { display: flex; align-items: center; gap: 5px; padding: 8px 10px 0; flex-shrink: 0; }
+.kf .kf-quick-shell .quick { display: flex; flex: 1; flex-wrap: nowrap; min-width: 0; gap: 6px; overflow-x: auto; padding: 3px 1px 5px; scrollbar-width: none; touch-action: pan-x; overscroll-behavior-x: contain; }
+.kf .kf-quick-shell .quick::-webkit-scrollbar { display: none; }
+.kf .quick button { flex: 0 0 auto; white-space: nowrap; padding: 5px 10px; font-size: 12px; line-height: 1.5; }
+.kf-quick-arrow { display: grid; place-items: center; flex: 0 0 26px; width: 26px; height: 28px; padding: 0; border: 1px solid #e4eaf3; border-radius: 8px; background: #ffffff; color: #23406e; font-size: 22px; line-height: 1; cursor: pointer; }
+.kf-quick-arrow:disabled { opacity: .28; cursor: default; }
+.kf-contact-open > .kf-quick-shell { display: none; }
+@keyframes kf-letter-pop { 0% { opacity: 0; transform: translateY(4px) scale(.7); } 48% { opacity: 1; color: #e5242b; transform: translateY(-3px) scale(1.4); } 100% { opacity: 1; color: inherit; transform: translateY(0) scale(1); } }
+@keyframes kf-sleep { 0%,100% { opacity: .25; transform: translateY(2px) scale(.9); } 55% { opacity: .8; transform: translateY(-7px) scale(1.06); } }
+@media (max-width: 600px) {
+  .kf-pet { width: 108px; height: 120px; }
+  .kf-pet-character { width: 108px; height: 120px; }
+  .kf-pet-settings { right: -1px; top: 8px; width: 22px; height: 22px; opacity: .55; }
+  .kf-pet-shadow { width: 56px; left: 26px; bottom: 8px; }
+  .kf-pet-bubble { padding: 8px 10px; font-size: 12px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .kf-pet *, .kf-pet *::after { animation: none !important; transition: none !important; }
+}

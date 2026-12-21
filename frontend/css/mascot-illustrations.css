@@ -1,0 +1,22 @@
+/* Illustration dimensions and parent links/buttons stay unchanged. */
+.ri { position: relative; display: inline-block; flex: 0 0 auto; vertical-align: middle; line-height: 0; }
+.ri > img { display: block; width: 100%; height: 100%; max-width: none; object-fit: contain; }
+.ri-frames { display: none; position: absolute; inset: -5%; width: 110%; height: 110%; pointer-events: none; background-repeat: no-repeat; background-size: calc(var(--ri-cols) * 100%) calc(var(--ri-rows) * 100%); background-position: 0 0; animation: ri-micro-action 3.8s step-end infinite; animation-play-state: paused; }
+.ri.ri-ready > img { visibility: hidden; }
+.ri.ri-ready > .ri-frames { display: block; }
+.ri.ri-playing > .ri-frames { animation-play-state: running; }
+.ri > .ri-frames-eight { animation-name: mascot-wave; animation-duration: 1.6s; }
+.ri:focus-visible { outline: 2px solid var(--red); outline-offset: 3px; border-radius: 8px; }
+.ri-tooltip.mascot-demo-speech { position: fixed; bottom: auto; z-index: 120; margin: 0; pointer-events: none; }
+.ri-tooltip::after { left: var(--ri-arrow-x, 24px); }
+.ri-tooltip[data-side="below"]::after { bottom: auto; top: -7px; transform: rotate(225deg); }
+.ri-tooltip.is-typing .mascot-demo-words::after { content: ''; display: inline-block; width: 1px; height: 1em; margin-left: 2px; background: var(--red-deep); vertical-align: -.12em; }
+@keyframes ri-micro-action {
+  0%, 58%, 100% { background-position: 0 0; }
+  64% { background-position: 100% 0; }
+  70% { background-position: 0 100%; }
+  76% { background-position: 100% 0; }
+  82% { background-position: 100% 100%; }
+  88% { background-position: 0 0; }
+}
+@media (prefers-reduced-motion: reduce) { .ri-frames { animation: none !important; } }

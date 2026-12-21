@@ -1,0 +1,11 @@
+.nx-matrix { margin: 1rem 0; overflow-x: auto; border: 1px solid #e4eaf3; border-radius: 0.75rem; }
+.nx-matrix table { border-collapse: separate; border-spacing: 0; width: 100%; min-width: 54rem; text-align: left; font-size: 0.86rem; }
+.nx-matrix th, .nx-matrix td { padding: 0.52rem 0.62rem; border-bottom: 1px solid #e4eaf3; border-right: 1px solid #e4eaf3; vertical-align: top; }
+.nx-matrix th { background: #f3f6fa; white-space: nowrap; }
+.nx-matrix th:first-child { position: sticky; left: 0; z-index: 1; }
+.nx-matrix tr:last-child > * { border-bottom: 0; }
+.nx-matrix tr > :last-child { border-right: 0; }
+.nx-matrix td { background: #fff; min-width: 5.7rem; }
+.nx-matrix a { display: block; padding: 0.14rem 0; color: #e5242b; text-decoration: underline; text-underline-offset: 0.14em; }
+.nx-matrix .muted { color: #23406e; }
+.nx-onepage { display: block; max-width: 100%; height: auto; margin: auto; }

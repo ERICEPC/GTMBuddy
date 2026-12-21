@@ -1,0 +1,19 @@
+/* Website header sign-in */
+.hd .act .afd-org-login {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 38px;
+  padding: 0 13px;
+  font-size: 14px;
+  line-height: 1.3;
+  font-weight: 600;
+  white-space: nowrap;
+  text-decoration: none;
+}
+@media(max-width:760px){
+.hd .act{gap:6px}.hd .act .afd-org-login{padding:0 7px;font-size:13px;min-height:34px}
+.hd .wrap .act #entryBtn{font-size:13px;padding:0 7px}.hd .wrap .act #entryBtn i{display:none}
+}
+@media(max-width:535px){.hd .wrap .lockup .t,.hd .wrap .lockup .bar{display:none}.hd .wrap .lockup img{max-width:88px}.hd .act{margin-left:auto}}
+@media(max-width:374px){.hd .wrap .lockup img{max-width:62px}.hd .wrap .act{gap:4px}.hd .wrap .act #entryBtn,.hd .wrap .act .afd-org-login{padding:0 4px;font-size:12px}}

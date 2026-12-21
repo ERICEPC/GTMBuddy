@@ -1,0 +1,28 @@
+/* Warm dark presentation for the original embedded form. */
+#contact .contact-embedded-form {
+  --contact-form-pad: clamp(5px, .65vw, 10px);
+  width: 100%;
+  max-width: 580px;
+  justify-self: end;
+  isolation: isolate;
+  padding: var(--contact-form-pad);
+  border-color: #8fa2c242;
+  border-radius: 20px;
+  background: radial-gradient(ellipse at 0 0, #f4a3a624, transparent 68%), linear-gradient(155deg, #5b6578, #2b3445);
+  box-shadow: 0 22px 54px #0f1e3d40, inset 0 1px 0 #ffffff1c;
+}
+#contact .contact-embedded-form iframe {
+  position: relative;
+  z-index: 1;
+  background: #0f1e3d;
+}
+#contact .contact-embedded-form::after {
+  z-index: 3;
+  background: none;
+  box-shadow: inset 0 1px 0 #ffffff1c, inset 0 0 0 1px #e3e7ee1a;
+}
+@media (max-width: 980px) { #contact .contact-embedded-form { justify-self: center; } }
+@media (prefers-reduced-transparency: reduce), print {
+  #contact .contact-embedded-form { background: #2b3445; }
+  #contact .contact-embedded-form iframe { opacity: 1; }
+}

@@ -1,0 +1,93 @@
+/* One finish for normal controls on the public site and its contact iframe.
+   Hero actions, illustration hotspots and the contents of screenshots keep their own scale. */
+body:not(.in-app) {
+  --key-paper: #e3e7ee;
+  --key-ink: #2b3445;
+  --key-edge: #8fa2c2;
+  --key-light: linear-gradient(180deg, #eef1f5, #e3e7ee);
+  --key-red: #e5242b;
+  --key-red-light: linear-gradient(180deg, #e5242b, #e5242b);
+  --key-relief: inset 0 1px 0 #ffffffa6, 0 1px 0 #23406e38, 0 2px 4px #0f1e3d11;
+  --key-red-relief: inset 0 1px 0 #ffffff38, 0 1px 0 #e5242b70, 0 2px 5px #e5242b24;
+  --key-down: inset 0 2px 4px #2b344538;
+  --key-focus: 2px solid #23406e;
+  --key-radius: 9px;
+  --key-ease: 140ms ease;
+}
+body:not(.in-app) :is(
+  .site-account-btn, .afd-org-login, .platform-pages-toggle,
+  .btn:not(:where(.w-hero .cta .btn-red)), .biz-jump > a, .contact-back,
+  .home-intro-enter > span, .bx-video-close,
+  .tabs2 > button, .seg > button, .chip, .goals > button, .market-detail-switch > button,
+  .flow-switch > button, .arch-controls button, .md-scroll, .md-group > a, .module-stage-turn,
+  .ga-send, .basket-fab, #gtmHints > button, .drawer .x, .bx-onepage-arrow,
+  .nx-case-matrix td > a, .nx-case-switch, #market-inds > a,
+  #form button, #formReturn
+) {
+  --face: var(--key-light);
+  --fill: var(--key-paper);
+  --edge-color: var(--key-edge);
+  --letter: var(--key-ink);
+  --relief: var(--key-relief);
+  background: var(--fill) var(--face);
+  border: 1px solid var(--edge-color);
+  border-radius: var(--key-radius);
+  color: var(--letter);
+  box-shadow: var(--relief);
+  text-shadow: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  transition: border-color var(--key-ease), filter var(--key-ease), box-shadow var(--key-ease);
+  &:is(.on, .is-being-explained, .afd-org-login, [aria-current="page"], [aria-current="location"], [aria-selected="true"], [aria-pressed="true"], [aria-expanded="true"]),
+  &:active:not(:disabled, [aria-disabled="true"]) {
+    --face: var(--key-red-light);
+    --fill: var(--key-red);
+    --edge-color: #e5242b;
+    --letter: white;
+    --relief: var(--key-red-relief);
+  }
+  &:focus-visible {
+    outline: var(--key-focus);
+    outline-offset: 3px;
+  }
+  &:is(:disabled, [aria-disabled="true"]) {
+    opacity: .54;
+    cursor: default;
+    box-shadow: none;
+    filter: none;
+  }
+  @media (hover: hover) {
+    &:hover:not(:disabled, [aria-disabled="true"], :active) {
+      filter: brightness(.966);
+      border-color: color-mix(in srgb, var(--edge-color), #0f1e3d 22%);
+    }
+  }
+  &:active:not(:disabled, [aria-disabled="true"]) {
+    box-shadow: var(--key-down);
+    transition-duration: 50ms;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    transition: none;
+  }
+}
+body:not(.in-app) .md-group > a small { color: inherit; }
+body:not(.in-app) :is(.bx-page-toolbar .btn, .nx-case-matrix td > a, .tabs2 button):focus-visible {
+  outline-offset: -3px;
+}
+body:not(.in-app) :is(.tabs2 button, .bx-page-toolbar .btn):focus-visible {
+  outline-color: currentColor;
+}
+body:not(.in-app) .home-intro-enter:active > span,
+body:not(.in-app) .nx-case-switch:has(:active) {
+  --face: var(--key-red-light);
+  --fill: var(--key-red);
+  --letter: white;
+  --edge-color: #e5242b;
+  --relief: var(--key-down);
+}
+@media (forced-colors: active) {
+  body:not(.in-app) :is([aria-pressed="true"], [aria-selected="true"], [aria-current="page"], [aria-current="location"], .chip.on) {
+    outline: 2px solid Highlight;
+    outline-offset: -4px;
+  }
+}
