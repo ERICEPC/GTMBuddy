@@ -1,0 +1,94 @@
+--- a/bff/server.js
++++ b/bff/server.js
+@@ -582,4 +582,7 @@
+   : []);
+ const previewSessions = new Map();
++const localStats = localFull && require('./local-analytics/store')({
++  origin: base(), dir: CFG.dataDir, sessions: previewSessions, send, cookies, readBody
++});
+ function previewDemoSession(sid) {
+   const session = previewSessions.get(sid);
+@@ -1213,4 +1216,7 @@
+     if (e) return err(res, 404, 'not found');
+     if (f === path.join(CFG.staticDir, 'js/data/library.js') && !CFG.demoUi) data = 'window.ALLFDE_LIBRARY = [];';
++    if (localStats && ['index.html','personal.html'].includes(path.relative(CFG.staticDir, f))) {
++      data = data.toString('utf8').replace('</body>', '<script src="/js/local-events.js" defer></script></body>');
++    }
+     if (f === path.join(CFG.staticDir, 'js/config.js')) {
+       const config = { mode: CFG.demoUi || CFG.publicDemo ? 'standalone' : 'platform', publicDemo: CFG.publicDemo && !localFull, localFull, employeeAuth: employeeAuthReady(),
+@@ -1265,5 +1271,5 @@
+ }
+ const localPortal = localFull && import('./platform/preview-portal.mjs').then(({ previewPortal }) =>
+-  previewPortal({ origin: base(), send, setCookie, cookies, download: previewDownload, sessions: previewSessions }));
++  previewPortal({ origin: base(), send, setCookie, cookies, download: previewDownload, sessions: previewSessions, onLogin: localStats.login }));
+ async function serveLocalEnterprise(req, res, pathname) {
+   if (pathname.startsWith('/agentos/site/') || pathname === '/agentos/callback') {
+@@ -1291,4 +1297,8 @@
+   const u = new URL(req.url, 'http://x');
+   try {
++    if (localStats) {
++      if (u.pathname.startsWith('/api/analytics/')) return await localStats.handle(req, res, u);
++      localStats.observe(req, res, u);
++    }
+     if (localFull && (u.pathname === '/agentos' || u.pathname.startsWith('/agentos/'))) {
+       return await serveLocalEnterprise(req, res, u.pathname);
+--- a/bff/platform/preview-portal.mjs
++++ b/bff/platform/preview-portal.mjs
+@@ -6 +6 @@
+-export function previewPortal({ origin, send, setCookie, cookies, download, sessions = new Map(), now = Date.now }) {
++export function previewPortal({ origin, send, setCookie, cookies, download, onLogin, sessions = new Map(), now = Date.now }) {
+@@ -26 +26 @@
+-      let website
++      let website, memberKey
+@@ -36 +36 @@
+-        if (saved && !timingSafeEqual(saved, verifier)) return send(res, 403, { authenticated: false })
++        if (saved && !timingSafeEqual(saved.verifier, verifier)) return send(res, 403, { authenticated: false })
+@@ -38 +38,2 @@
+-        members.set(data.id, verifier)
++        memberKey = saved?.memberKey || 'U-' + randomBytes(5).toString('hex')
++        members.set(data.id, { verifier, memberKey })
+@@ -47,0 +49 @@
++      onLogin?.(req, sessions.get(next), memberKey)
+--- a/frontend/js/preview-session.js
++++ b/frontend/js/preview-session.js
+@@ -19,8 +19,8 @@
+     return { role: 'guest' };
+   }
+-  async function portal(path, data) {
++  async function portal(path, data, localMeta = {}) {
+     const response = await fetch('/agentos/' + path, {
+       method: data ? 'POST' : 'GET', cache: 'no-store', redirect: 'error', credentials: 'same-origin',
+-      headers: data ? { 'Content-Type': 'application/json' } : {},
++      headers: data ? { 'Content-Type': 'application/json', ...localMeta } : {},
+       body: data ? JSON.stringify(data) : undefined, signal: AbortSignal.timeout(8000)
+     });
+@@ -88,5 +88,8 @@
+       const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('preview:' + hash));
+       const proof = btoa(String.fromCharCode(...new Uint8Array(digest)));
+-      const result = await portal('site/member', { id, proof });
++      const result = await portal('site/member', { id, proof }, root.LocalEvents ? {
++        'X-GTM-Mask': phone.slice(0, 3) + '****' + phone.slice(-4),
++        'X-GTM-Register': location.hash === '#register' ? '1' : '0'
++      } : {});
+       if (!result.authenticated || !result.state) throw new Error('Invalid session');
+       member.state = result.state;
+--- a/frontend/js/preview-login.js
++++ b/frontend/js/preview-login.js
+@@ -47,4 +47,5 @@
+   function choose(reason, page) {
+     if (dialog.open) return;
++    root.LocalEvents?.gate(reason, page);
+     requestedPage = page;
+     const guest = user.role === 'guest';
+--- a/frontend/js/components.js
++++ b/frontend/js/components.js
+@@ -79,5 +79,8 @@
+       slot.scrollTop = state.scroll;
+       slot.scrollLeft = state.left;
+-      if (notify) options.onChange?.(key, state);
++      if (notify) {
++        options.onChange?.(key, state);
++        window.LocalEvents?.tab(key, options.key);
++      }
+     }
+     function clear() {
