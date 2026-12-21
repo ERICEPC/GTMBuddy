@@ -1,9 +1,9 @@
 // Local allFDE stream. Store only follow-up edits in this dashboard's own origin.
 const storeKey=pilot?'kefu-follow-v1':'gtm-live-v1'
-const sites=pilot?[{id:'main',host:'allfde.com',name:'客服小浣熊 · 实时'}]:[{id:'main',host:'127.0.0.1:18553',name:'allfde.com · 本地测试'}]
+const sites=pilot?[{id:'main',host:'allfde.com',name:'官网全站 · 实时'}]:[{id:'main',host:'127.0.0.1:18553',name:'allfde.com · 本地测试'}]
 const api=pilot?collector+'events':'http://127.0.0.1:18553/api/analytics/local'
 let scope='main',updates={},cursor=0,raw=[],syncing=false,changed=false,online=null
-try{updates=JSON.parse(localStorage.getItem(storeKey))||{}}catch{}
+try{if(!pilot)updates=JSON.parse(localStorage.getItem(storeKey))||{}}catch{}
 const site=id=>sites.find(x=>x.id===id),domain=()=>sites[0].host,save=()=>{try{localStorage.setItem(storeKey,JSON.stringify(updates));return true}catch{return false}}
 const fresh=()=>({page:'overview',days:1,offset:0,f:{},num:1,trend:0,metric:0,sort:'',dir:-1})
 let st=fresh(),rows=[],prev=[],events=[],leads=[],users=[],points=[],visible=[],exp=[],limit=12
@@ -14,11 +14,15 @@ const label={
 }
 if (pilot) {
   roles.push('企业待核验')
-  owners[1]='运营'
+  owners.splice(1,1,'运营','销售','生态合作')
   Object.assign(label,pilotLabels)
 }
 const types=Object.values(label),keys=Object.keys(label)
 const pageTitle={intro:'引导页',home:'首页',buddies:'xBuddy',solutions:'行业与场景',platform:'Agent OS',market:'资源市场',pricing:'商业模式',partners:'合作伙伴',share:'分享页',personal:'个人登录',portal:'企业登录'}
+if(pilot){
+  Object.assign(catalog,{'case_25':'25 · 证券业务智能体平台','case_29':'29 · 财经媒体智能体底座','case_31':'31 · 汽车调研提案助手'})
+  Object.assign(chapters,{'home-story':'首页导航','st-products':'标准产品','st-industries':'行业与场景','platform-story':'平台导航','pricing-story':'商业模式导航','partners-story':'伙伴导航','quote-example':'报价示例','aos-vs':'方案对比','contact':'预约联系','solutions-catalog':'方案目录'})
+}
 const productNames={sales:'销售小浣熊',project:'项目小浣熊',kefu:'客服小浣熊',gtm:'营销小浣熊',nx:'N + X 矩阵',...catalog}
 const labels={...chapters,...productNames,...pageTitle,directory_entry:"企业入口",signin:'登录',dismiss:'关闭登录',member:'个人登录',employee:'员工登录',partner:'伙伴登录',logout:'退出登录',register:'注册',auth_switch:'登录 / 注册切换',auth_error:'认证提示',personal_submit:'提交个人认证',enterprise:'企业登录',viewDemo:'查看 Demo',video:'视频',materials:'资料下载',pages:'材料预览上限',demo:'在线演示',files:'视频介绍',tab_files:'视频介绍',tab_ui:'资料介绍',tab_pdf:'PDF 介绍',tab_demo:'在线演示',ui:'一页图 / 截图',pdf:'PDF',asset:'资料',trial:'申请试用',case_book:'预约该场景演示',quote:'项目报价',bid:'招标采购',book:'预约演示',company_film:'公司介绍视频',partner_apply:'申请成为伙伴',partner_first:'申请合作',email:'邮件联系',token:'开通入口',form:'预约表单',return:'返回',preview:'案例快览',preview_pdf:'PDF 快览',preview_video:'视频快览',preview_sheet:'一页图快览',case_detail:'方案详情',case_next:'翻看案例',detail:'资料详情',catalog:'方案目录',filter:'筛选',catalog_mode:'浏览模式',next:'下一页',prev:'上一页',back:'返回目录',download:'下载',zoom:'放大查看',product:'在线使用',buddy:'产品选择',case:'案例选择',play:'播放',control:'页面控件',stage:'翻看界面',quiz:'开始选型',answer:'选型作答',currency:'切换币种',more:'查看完整资料',replay:'重新试看',resource:'资源卡片',ask:'提问',basket:'材料清单',edition:'演示版本',fullscreen:'全屏',layer:'架构层',approve:'确认',reject:'退回',task:'任务角色',directory:'章节目录',story:'快捷导航',nav:'顶部导航',header:'页头',identity:'身份选择',panel:'切换面板',category:'资源类型',kfFab:'客服助手',menuBtn:'菜单',nx_next:'矩阵切换',module:'平台模块',ppt:'PPT',shots:'截图包',onepage:'一页图'}
 const nameOf=k=>Object.hasOwn(labels,k)?labels[k]:Object.hasOwn(pageTitle,k?.slice(3))?'前往'+pageTitle[k.slice(3)]:k||''
@@ -26,7 +30,7 @@ const fieldName=(d,k)=>Object.hasOwn(d,k)?d[k]:''
 function toEvent(x){
  const page=pageTitle[x.page],r=['guest','member','partner','employee','enterprise'].indexOf(x.role)
  const product=fieldName(productNames,x.obj)||fieldName(chapters,x.obj)
- const p=product||page
+ const p=product||page||'官网'
  const id='S-'+x.visit.replaceAll('-','').slice(0,pilot?16:10)
  const uid=x.uid||'G-'+x.visitor.slice(0,pilot?12:8)
  let target=nameOf(x.key)||page
@@ -43,6 +47,7 @@ function toEvent(x){
  const v={site:'main',id,uid,r,phone:x.phone||'',org:'',p,visitor:x.visitor,ch:'直接访问',device:x.device==='mobile'?'移动端':'桌面端'}
  return {v,t:x.at/1000+28800,type:keys.indexOf(x.name),target,sec:x.ms?Math.round(x.ms/100)/10:0,detail,page,raw:x}
 }
+const visitStarts=new Map()
 const shown=e=>!['element_impression','view_active','view_end','auth_return'].includes(e.raw.name)
 function mergedSeconds(a){
  let end=0,ms=0
@@ -53,10 +58,10 @@ function mergedSeconds(a){
 }
 function visitRows(a){
  return group(a,e=>e.v.id).map(([id,list])=>{
-   const ev=list.filter(shown),last=ev.at(-1)||list.at(-1),t=list[0].t
-   const products=uniq(ev.filter(e=>e.raw.obj).map(e=>e.v.p))
+   const ev=list.filter(shown),last=list.at(-1),t=list[0].t
+   const products=uniq(ev.filter(e=>e.raw.obj&&!['element_hover','element_impression','case_slide'].includes(e.raw.name)).map(e=>e.v.p))
    const login=ev.filter(e=>e.type===1).at(-1)?.t
-   return {...last.v,ch:({external:'外部链接',internal:'站内进入'}[ev.find(e=>e.type===0)?.raw.source]||'直接访问'),ev,id,t,end:t+mergedSeconds(list),last:last.t,products,p:products.at(-1)||last.v.p,
+   return {...last.v,startAt:visitStarts.get(id)??t,ch:({external:'外部链接',internal:'站内进入'}[ev.find(e=>e.type===0)?.raw.source]||'直接访问'),ev,id,t,end:t+mergedSeconds(list),last:last.t,products,p:products.at(-1)||last.v.p,
      login,pv:ev.filter(e=>e.type===0).length,logins:ev.filter(e=>e.type===1).length}
  }).sort((a,b)=>b.last-a.last)
 }
@@ -80,6 +85,11 @@ function aggregate(){
  users=group(now.filter(e=>e.v.r&&e.v.uid.startsWith('U-')),e=>e.v.uid).map(([id,list])=>{
    const a=visitRows(list);return {...a[0],id,a,n:a.length,t:a[0].last}
  }).sort((a,b)=>b.t-a.t)
+ if (pilot) {
+   leads=buildLeads(now)
+   points=now.filter(e=>[2,3].includes(e.type)||e.raw.name==='element_impression')
+   return
+ }
  const qualified=now.filter(e=>[1,2].includes(e.v.r)&&e.raw.obj&&e.raw.obj!=='nx'&&shown(e))
  leads=group(qualified,e=>e.v.uid+'_'+e.raw.obj).filter(([,a])=>a.some(e=>['reader_progress','video_progress','product_select','tab_select','form_result','demo_frame','cta_click','module_view'].includes(e.raw.name)||e.raw.name==='content_view'&&e.raw.surface!=='catalog')).map(([key,list])=>{
    const id='L-'+key.slice(2),a=visitRows(list),ev=[...list].reverse(),days=uniq(ev.map(e=>date(e.t))).length,deep=deepEvidence(ev)
@@ -91,14 +101,15 @@ function aggregate(){
  points=now.filter(e=>[2,3].includes(e.type)||e.raw.name==='element_impression')
 }
 function comparison(){return ''}
-const openSite=pilot?'<a class="btn primary sm" href="/#/buddies/kefu" target="_blank" rel="noopener">打开客服小浣熊 ↗</a>':'<a class="btn primary" href="http://127.0.0.1:18553/#/home" target="_blank" rel="noopener">打开测试官网 ↗</a>'
+const openSite=pilot?'<a class="btn sm" href="/#/home" target="_blank" rel="noopener">打开官网 ↗</a>':'<a class="btn primary" href="http://127.0.0.1:18553/#/home" target="_blank" rel="noopener">打开测试官网 ↗</a>'
 function siteList(){
- if (pilot) return card('客服小浣熊 · 采集状态',summary([
-   ['站点',domain()],['数据来源',pilotQa?'隔离验收':'正式官网'],
+ if (pilot) return card('官网全站 · 采集状态',summary([
+   ['站点',domain()],['数据来源',scopeName()],
    ['连接状态',online?'已连接':'重试中'],['已读取事件',fmt(raw.length)],
-   ['本机访客编号',currentBrowser?'G-'+currentBrowser.slice(0,12):'尚未访问'],
+   ['已接收',fmt(meters?.accepted || 0)],['重复过滤',fmt(meters?.duplicate || 0)],['拒收事件',fmt(meters?.rejected || 0)],
+   ['最后上报',meters?.lastAt?stamp(meters.lastAt/1000+28800):'暂无'],['本机访客编号',currentBrowser?'G-'+currentBrowser.slice(0,12):'尚未访问'],
    ['统计时区','北京时间'],['同步间隔','2 秒'],['事件保留','60 天']
- ])+'<p class="hint">仅统计客服小浣熊产品页。本机筛选按同一浏览器访客编号匹配。登录身份按经核验的会话显示。</p>')
+ ])+'<p class="hint">接收、重复和拒收从全站版上线开始按环境累计。本机筛选匹配同一浏览器。旧版客服记录保留原身份。</p>')
  return card('allfde.com 本地测试',summary([['采集站点',domain()],['连接状态',online?'已连接':'等待连接'],['采集环境','本机 · 隔离存储'],['已加载事件',fmt(raw.length)],['统计时区','北京时间'],['同步方式','每 2 秒增量同步']])+`<div class="hint">当前仅连接本地官网，尚未接入生产站点。原模拟数据可在独立的演示版查看。</div>`,openSite)}
 function switcher(){if(pilot)return navigate('sites');dialog('站点与环境',btn('go:sites','本地测试 · '+domain(),'found selected','Globe')+'<a class="found" href="demo.html" target="_blank" rel="noopener">单独打开模拟版 ↗</a>')}
 function syncStatus(){
@@ -110,18 +121,33 @@ async function syncLive(){
  syncing=true
  try{
    if(pilot && currentBrowser!==browserId()){currentBrowser=browserId();changed=true}
-   const r=await fetch(api+'?after='+cursor,{cache:'no-store',signal:AbortSignal.timeout(4500)})
+   const r=await fetch(api+'?after='+cursor+(pilot?'&edits='+editCursor:''),{cache:'no-store',signal:AbortSignal.timeout(4500)})
    if(pilot && r.status===401){signIn();return}
    if(!r.ok)throw Error()
    const data=await r.json()
    if(pilot){
-     if(!['qa','production'].includes(data.env))throw Error()
+     if(!['qa','review','production'].includes(data.env))throw Error()
+     if(liveEnvironment&&liveEnvironment!==data.env){location.reload();return}
+     liveEnvironment=data.env
      pilotQa=data.env==='qa'
+     fullSite=data.allPages===true
+     meters=data.metrics
+     if(data.edits?.length){
+       data.edits.forEach(applyEdit)
+       editCursor=data.editCursor
+       changed=true
+     }
      if(data.more)setTimeout(syncLive,0)
    }else if(data.env!=='local')throw Error()
    if(online!==true)changed=true
    online=true
-   if(data.events.length){raw.push(...data.events.map(toEvent));cursor=data.cursor;changed=true}
+   if(data.events.length){
+     const incoming=data.events.map(toEvent)
+     for(const event of incoming)visitStarts.set(event.v.id,Math.min(visitStarts.get(event.v.id)??Infinity,event.t))
+     raw.push(...incoming)
+     cursor=data.cursor
+     changed=true
+   }
    const today=Math.floor(((data.now||Date.now())/1000+28800)/day)*day
    if(today!==base){base=today;changed=true}
  }catch{if(online!==false)changed=true;online=false}
@@ -131,4 +157,3 @@ async function syncLive(){
  }
  syncStatus()
 }
-

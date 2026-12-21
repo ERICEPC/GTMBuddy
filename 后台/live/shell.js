@@ -1,5 +1,9 @@
 const groups=[['用户管理','Users'],['行为日志','MousePointerClick'],['线索分析','Target'],['中台设置','Settings2']]
 const pages={overview:['访问概览',0,'LayoutDashboard'],visits:['访问日志',0,'Logs'],users:['用户列表',0,'Users'],events:['用户行为分析',1,'Activity'],points:['埋点行为分析',1,'ChartColumn'],pipeline:['线索概览',2,'ChartNoAxesCombined'],leads:['线索列表',2,'BriefcaseBusiness'],sites:['站点管理',3,'Globe'],profile:['用户画像',0],report:['线索分析报告',2]}
+if(pilot){
+ pages.materials=['资料分析',1,'Activity']
+ pages.journeys=['预约漏斗',2,'Target']
+}
 const folded=new Set,modal=$('#modal'),side=$('#side'),content=$('#content'),main=$('main')
 const pane=()=>({profile:'users',report:'leads'})[st.page]||st.page
 const info=(title,text)=>`<div><small>${title}</small><b>${text}</b></div>`
@@ -54,6 +58,6 @@ function toast(text){$('#toast').textContent=text;clearTimeout(timer);timer=setT
 function filters(){
  let k=st.page,f=st.f,v=k==='visits',u=k==='users',l=k==='leads',p=k==='points',e=k==='events'
  const opts=a=>a.map(x=>[x,x]),q=esc(f.q)
- let extra=Object.entries({hour:'两小时起点',uid:'用户',target:'入口',webpage:'页面入口',sid:'访问'}).filter(([key])=>f[key]).map(([key,t])=>btn('clear:'+key,t+(' · '+esc(f[key]))+icon('X',12),'tagbtn')).join('')
- return `<div class="filters"><label class="ip">${icon('Search',16)}<input type="search" id="q" aria-label="搜索记录" value="${q}" placeholder="${p?(st.metric?'搜索页面名称':'搜索埋点名称'):l?'线索编号、用户、产品':u?'账号编号、手机号、单位':'访问编号、用户、产品'}"></label>${(scope==='all'?select('s','全部站点',sites.map(s=>[s.id,s.host])):'')+(!p?select('r','全部身份',roles.map((x,i)=>[i,x]).filter(([i])=>l?[1,2].includes(i):!u||i)): '')+(!u?select('p','产品或页面',opts(uniq(events.map(e=>e.v.p)))):'')+(v?select('ch','访问来源',opts(uniq(rows.map(v=>v.ch)))):e?select('type','全部行为',types):l?select('level','意向等级',levels)+select('status','跟进状态',statuses)+select('owner','负责人',owners):'')}${extra}${btn('reset','重置','link','RefreshCw')}</div>`
+ let extra=Object.entries({hour:'两小时起点',uid:'用户',target:'入口',webpage:'页面入口',sid:'访问',flow:'预约流程',result:'结果',version:'版本'}).filter(([key])=>f[key]).map(([key,t])=>btn('clear:'+key,t+(' · '+esc(f[key]))+icon('X',12),'tagbtn')).join('')
+ return `<div class="filters"><label class="ip">${icon('Search',16)}<input type="search" id="q" aria-label="搜索记录" value="${q}" placeholder="${p?(st.metric?'搜索页面名称':'搜索埋点名称'):l?'线索编号、用户、产品':u?'账号编号、手机号、单位':'访问编号、用户、产品'}"></label>${(scope==='all'?select('s','全部站点',sites.map(s=>[s.id,s.host])):'')+(!p?select('r','全部身份',roles.map((x,i)=>[i,x]).filter(([i])=>l?[1,2].includes(i):!u||i)): '')+(!u?select('p','产品或页面',opts(uniq((p?points:events).map(e=>e.v.p)))):'')+(pilot&&e?select('asset','全部资料',Object.entries(assetTitles)):'')+(v?select('ch','访问来源',opts(uniq(rows.map(v=>v.ch)))):e?select('type','全部行为',types):l?select('level','意向等级',levels)+select('status','跟进状态',statuses)+select('owner','负责人',owners):'')}${extra}${btn('reset','重置','link','RefreshCw')}</div>`
 }

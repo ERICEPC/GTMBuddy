@@ -704,14 +704,15 @@ const ib=(a,i,t,cl='os-icon')=>`<button class="${cl}" data-act="${a}" title="${t
 const fmt=n=>n.toLocaleString('zh-CN'),pp=n=>String(n).padStart(2,0),pct=(v,n)=>n?(100*v/n).toFixed(1)+'%':'—',sum=(a,f)=>a.reduce((n,v)=>n+f(v),0),uniq=a=>[...new Set(a)],group=(a,f)=>{let m=new Map;for(let v of a){let k=f(v);if(!m.has(k))m.set(k,[]);m.get(k).push(v)}return [...m]}
 let base=Math.floor((Date.now()/1000+28800)/86400)*86400;const day=86400,iso=t=>new Date(t*1000).toISOString(),date=t=>iso(t).slice(0,10),stamp=t=>iso(t).slice(5,19).replace('T',' ').replace('-','/'),clock=t=>iso(t).slice(11,19),dur=n=>n>=60?Math.floor(n/60)+'分'+(n%60?Math.round(n%60)+'秒':''):n+'秒'
 </script>
-<script src="live/catalog.js?v=live2"></script>
+<script src="live/catalog.js?v=site1"></script>
 <script src="live/pilot.js?v=2"></script>
-<script src="live/source.js?v=live2"></script>
-<script src="live/shell.js?v=live2"></script>
-<script src="live/views.js?v=live2"></script>
-<script src="live/tables.js?v=live2"></script>
-<script src="live/details.js?v=live2"></script>
-<script src="live/actions.js?v=live2"></script>
+<script src="live/insights.js?v=site1"></script>
+<script src="live/source.js?v=site1"></script>
+<script src="live/shell.js?v=site1"></script>
+<script src="live/views.js?v=site1"></script>
+<script src="live/tables.js?v=site1"></script>
+<script src="live/details.js?v=site1"></script>
+<script src="live/actions.js?v=site1"></script>
 </body></html>
 <!--ISC License
 
