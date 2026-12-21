@@ -273,17 +273,30 @@
       pdfName: localPdf?.filename
     };
   }
+  // Only declared case assets and the server's inventory count as published media.
+  // The legacy mapping is for static builds without a server inventory.
+  function publishedMedia({ no, nxAssets }) {
+    const legacy = caseMaterials(no);
+    const pdf = nxAssets?.pdf || (CASE_PDFS.has(no)
+      ? caseAsset(no, `${A}case-media/pdf/${no}.pdf`)
+      : root.AFD_CONFIG.casePdfs == null && legacy?.pdf);
+    const video = nxAssets?.video || (CASE_VIDEOS.has(no)
+      ? caseAsset(no, `${A}case-media/video/${no}.mp4`)
+      : root.AFD_CONFIG.caseVideos == null && legacy?.video);
+    const poster = nxAssets?.video ? '' : CASE_VIDEOS.has(no)
+      ? caseAsset(no, `${A}case-media/poster/${no}.jpg`) : legacy?.poster;
+    return { pdf, video, poster };
+  }
   function filesBlock(s) {
-    const materials = caseMaterials(s.no);
-    const hasPdf = CASE_PDFS.has(s.no);
-    const pdfUrl = hasPdf ? caseAsset(s.no, `${A}case-media/pdf/${s.no}.pdf`) : materials?.pdf;
-    if (!materials && !pdfUrl) return '<p class="muted">此案例的方案 PDF 和完整版视频待补充。</p>';
-    const video = materials ? `<div class="sx-material-viewport"><div class="sx-material-preview">
-        <video src="${materials.video}" poster="${materials.poster}" aria-label="${esc(s.t)}方案视频" controls controlslist="nofullscreen" playsinline preload="none"></video>
+    const materials = publishedMedia(s);
+    const pdfUrl = materials.pdf;
+    if (!materials.video && !pdfUrl) return '';
+    const video = materials.video ? `<div class="sx-material-viewport"><div class="sx-material-preview">
+        <video src="${esc(materials.video)}" ${materials.poster ? `poster="${esc(materials.poster)}"` : ''} aria-label="${esc(s.t)}方案视频" controls controlslist="nofullscreen" playsinline preload="none"></video>
         <button class="sx-preview-play" type="button" aria-label="播放方案视频"><span aria-hidden="true">▶</span></button>
       </div></div>` : '';
     const pdf = pdfUrl ? documentLink(pdfUrl, s.t + '-解决方案.pdf', '下载方案 PDF') : '';
-    return `<div class="sx-materials">${video}<div class="sx-material-actions">${materials && login ? Access.actions(materials.video, s.t + '-方案视频.mp4', '下载视频') : ''}${pdf}</div></div>`;
+    return `<div class="sx-materials">${video}<div class="sx-material-actions">${materials.video && login ? Access.actions(materials.video, s.t + '-方案视频.mp4', '下载视频') : ''}${pdf}</div></div>`;
   }
   function mountSolutionFiles(container) { mountCaseVideo(container); }
   function mountCaseVideo(container) {
@@ -311,16 +324,8 @@
       <div><video class="nx-onepage" src="${esc(s.nxAssets.video)}" controls playsinline preload="none" aria-label="${esc(s.t)}方案视频"></video></div>
       <div class="sx-material-actions">${Access.actions(s.nxAssets.video, `${s.t}-方案视频.mp4`)}</div>
     </div>`;
-    const materials = CASE_VIDEOS.has(s.no)
-      ? { video: caseAsset(s.no, `${A}case-media/video/${s.no}.mp4`), poster: caseAsset(s.no, `${A}case-media/poster/${s.no}.jpg`) }
-      : caseMaterials(s.no);
-    if (!materials?.video && s.no === '22') return `<div class="sx-demo-empty">
-      <p>该案例暂未收录视频。</p>
-      <div class="case-alternatives"><a class="btn" href="#/solutions/22">查看标注截图</a>
-        <a class="btn" href="#/solutions/22?tab=pdf">翻阅 PDF</a>
-        <a class="btn" href="#/solutions/22?tab=demo">在线演示</a></div></div>`;
-    if (!materials?.video) return '<p class="sx-demo-empty">该案例暂未收录视频。</p>';
-    const { video, poster } = materials;
+    const { video, poster } = publishedMedia(s);
+    if (!video) return '';
     return `<div class="sx-materials">
       <div class="sx-material-viewport"><div class="sx-material-preview">
         <button data-video-src="${esc(video)}" class="sx-case-poster" type="button" aria-label="播放${esc(s.t)}方案视频">
@@ -397,8 +402,8 @@
   function solutionPdf(s) {
     if (s.nxAssets?.pdf) return pdfPreview(s.t, s.nxAssets.pdf, '', s.t + '-解决方案.pdf', '');
     const hasCover = CASE_PDFS.has(s.no);
-    const pdf = hasCover ? caseAsset(s.no, `${A}case-media/pdf/${s.no}.pdf`) : caseMaterials(s.no)?.pdf;
-    if (!pdf) return '<p class="sx-demo-empty">该案例暂未收录 PDF。</p>';
+    const { pdf } = publishedMedia(s);
+    if (!pdf) return '';
     const cover = hasCover ? caseAsset(s.no, `${A}case-media/cover/${s.no}.jpg`) : '';
     return pdfPreview(s.t, pdf, cover, `${s.t}-解决方案.pdf`, s.no);
   }
@@ -1398,10 +1403,11 @@
   const caseGroup = s => s.type === '场景方案' ? serviceGroup : s.ind || '其他行业';
 
   function caseMaterialsFor(s) {
+    const { pdf, video } = publishedMedia(s);
     return [
       ['ui', SOLUTION_ONEPAGES[s.no] || s.nxAssets?.onepage ? '一页图' : '截图', SOLUTION_ONEPAGES[s.no] || s.nxAssets?.onepage || s.shots.length],
-      ['pdf', 'PDF', s.nxAssets?.pdf || CASE_PDFS.has(s.no) || caseMaterials(s.no)?.pdf],
-      ['files', '视频', s.nxAssets?.video || CASE_VIDEOS.has(s.no) || caseMaterials(s.no)?.video],
+      ['pdf', 'PDF', pdf],
+      ['files', '视频', video],
       ['demo', '在线演示', s.nxAssets?.demo || SOLUTION_DEMOS.has(s.no)]
     ].filter(([, , present]) => present);
   }
@@ -1697,6 +1703,16 @@
         main.innerHTML = `<p class="sx-demo-empty" role="status">${pending ? '正在加载案例…' : '该案例未发布或已下线。<a class="lk" href="#/solutions/catalog">返回方案目录</a>'}</p>`;
         return;
       }
+      const available = caseMaterialsFor(s);
+      const items = previewing
+        ? available.filter(([key]) => key !== 'demo')
+        : tabs.filter(([key]) => available.some(([type]) => type === key));
+      if (!items.some(([key]) => key === tab) && items.length) {
+        // Old bookmarks should land on the first available tab, never a missing file.
+        tab = items[0][0];
+        const url = '#/solutions/' + s.no + (tab === defaultTab ? '' : '?tab=' + tab);
+        history.replaceState(history.state, '', url);
+      }
       const cover = s.shots[0] || s.arch ? `<div class="bgimg" style="background-image:url(${PREVIEWS}${esc(s.no)}/cover.webp)"></div>` : '';
       const guide = SOLUTION_ONEPAGES[s.no];
       const mount = {
@@ -1744,8 +1760,7 @@
       ).join('');
       const media = UI.createMediaPanel({
         key: s.no, prefix: 'sx', label: '案例详情', initial: tab, initialPage: resume?.page,
-        items: (previewing ? caseMaterialsFor(s).filter(([key]) => key !== 'demo') : tabs)
-          .map(([key, label]) => ({ key, label, mount: mount[key] })),
+        items: items.map(([key, label]) => ({ key, label, mount: mount[key] })),
         actions: UI.catalogActions(`href="${GTM_PATH}?plan=${encodeURIComponent(s.t)}"`, '基于案例起草方案', '预约该场景演示'),
         toolbar: {
           zoom: true,
@@ -2637,7 +2652,7 @@
   const basket = { get: () => { try { return JSON.parse(localStorage.getItem(BASKET)) || []; } catch { return []; } }, set: (x) => localStorage.setItem(BASKET, JSON.stringify(x.slice(0, 50))) };
   const solItems = () => SOL.map((s) => ({
     code: 'S' + s.no, title: `${s.t}（${s.ind} · ${s.sub}）`, summary: s.chg + (/[。！？]$/.test(s.chg) ? '' : '。') + s.scene, kind: 'solution',
-    formats: [...(CASE_PDFS.has(s.no) || CASE_MEDIA_IDS[s.no] ? ['PDF'] : []), ...(CASE_MEDIA_IDS[s.no] ? ['视频'] : []), ...(s.shots.length ? ['原型'] : [])],
+    formats: [...caseMaterialsFor(s).filter(([key]) => key === 'pdf' || key === 'files').map(([, label]) => label), ...(s.shots.length ? ['原型'] : [])],
     industry: [s.ind], scene: [s.sub], products: ['小浣熊企服版'], pic: (s.shots[0] || {}).src, sol: s.no, version: s.ver
   }));
   let closeDrawer;

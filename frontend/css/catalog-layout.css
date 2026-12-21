@@ -610,7 +610,8 @@ body:not(.in-app) #bxList > button.on,
   .case-actions { padding: 0 14px 14px; display: grid; gap: 8px; grid-template-columns: repeat(6, 1fr); }
   .case-actions a { padding: 8px 4px; min-height: 42px; grid-column: span 2; font-size: 14px; }
   .case-actions .case-demo { grid-column: 1 / -1; margin-left: 0; }
-  .case-actions:not(:has(.case-files)) .case-pdf, .case-actions:not(:has(.case-files)) .case-ui { grid-column: span 3; }
+  .case-face .case-actions:not(:has(.case-pdf ~ .case-files)) a:not(.case-demo),
+  .case-face .case-actions .case-ui:first-child + .case-demo { grid-column: span 3; }
   #solutions-title { font-size: clamp(28px, 8.6vw, 40px); }
   .industry-visual a { padding-inline: 14px; font-size: 14px; }
 }
