@@ -85,7 +85,7 @@ function act(key){
  case 'compare':csv(true);break
  case 'csv':csv();break
  case 'print':window.print();break
- case 'search':dialog('搜索访问、用户和商机','<label><input type="search" id="lookup" placeholder="搜索编号、手机号尾号或产品"></label><p>'+siteName()+' · '+when()+'</p><div id="findings"></div>');search();$('#lookup').focus();break
+ case 'search':dialog('搜索访问、用户和线索','<label><input type="search" id="lookup" placeholder="搜索编号、手机号尾号或产品"></label><p>'+siteName()+' · '+when()+'</p><div id="findings"></div>');search();$('#lookup').focus();break
  case 'rules':dialog('意向判定规则',rulesText);break
  case 'account':navigate('sites');break
  case 'help':dialog('本地采集说明','<p>打开 18553 官网，点击产品、翻页或登录，再到行为日志查看时间和身份。每 2 秒读取新增记录。查看抽屉时暂停重绘，关闭后恢复。</p><h3>统计范围</h3><p>同一浏览器 30 分钟内共用一个访问编号。访客按浏览器去重，访问轨迹保留每个动作发生时的身份。企业账号暂按本次会话编号展示。主表不列曝光和计时心跳。表单为禁提交预览，演示框架加载仅代表框架已返回。</p><h3>测试数据</h3><p>数据保存在本机，禁止使用真实客户资料。跟进编辑仅保存在中台浏览器。中台测试页仅供本机使用。</p>');break

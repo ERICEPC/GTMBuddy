@@ -773,7 +773,7 @@ function aggregate(){
 }
 
 const groups=[['用户管理','Users'],['行为日志','MousePointerClick'],['线索分析','Target'],['中台设置','Settings2']]
-const pages={overview:['访问概览',0,'LayoutDashboard'],visits:['访问日志',0,'Logs'],users:['用户列表',0,'Users'],events:['用户行为分析',1,'Activity'],points:['埋点行为分析',1,'ChartColumn'],pipeline:['商机概览',2,'ChartNoAxesCombined'],leads:['商机列表',2,'BriefcaseBusiness'],sites:['站点管理',3,'Globe'],profile:['用户画像',0],report:['商机分析报告',2]}
+const pages={overview:['访问概览',0,'LayoutDashboard'],visits:['访问日志',0,'Logs'],users:['用户列表',0,'Users'],events:['用户行为分析',1,'Activity'],points:['埋点行为分析',1,'ChartColumn'],pipeline:['线索概览',2,'ChartNoAxesCombined'],leads:['线索列表',2,'BriefcaseBusiness'],sites:['站点管理',3,'Globe'],profile:['用户画像',0],report:['线索分析报告',2]}
 const folded=new Set,modal=$('#modal'),side=$('#side'),content=$('#content'),main=$('main')
 const pane=()=>({profile:'users',report:'leads'})[st.page]||st.page
 const info=(title,text)=>`<div><small>${title}</small><b>${text}</b></div>`
@@ -827,13 +827,13 @@ let timer
 function toast(text){$('#toast').textContent=text;clearTimeout(timer);timer=setTimeout(()=>$('#toast').textContent='',2700)}
 function switcher(){
  const item=(id,name,label)=>btn('scope:'+id,icon('Globe',19)+'<div><b>'+esc(name)+'</b><small>'+esc(label)+'</small></div>'+icon(scope===id?'Check':'ChevronRight',16),'found '+(scope===id?'selected':''))
- popup('切换站点',(sites.length>1?item('all','全部站点','汇总查看 '+sites.length+' 个网站'): '')+sites.map(s=>item(s.id,s.host,s.name)).join('')+'<p class="space">切换后，访问、行为、商机和导出内容将同步更新。</p>',btn('go:sites','站点管理','btn','Settings2')+btn('newsite','新增站点','btn primary','Plus'),'')
+ popup('切换站点',(sites.length>1?item('all','全部站点','汇总查看 '+sites.length+' 个网站'): '')+sites.map(s=>item(s.id,s.host,s.name)).join('')+'<p class="space">切换后，访问、行为、线索和导出内容将同步更新。</p>',btn('go:sites','站点管理','btn','Settings2')+btn('newsite','新增站点','btn primary','Plus'),'')
 }
 function filters(){
  let k=st.page,f=st.f,v=k==='visits',u=k==='users',l=k==='leads',p=k==='points',e=k==='events'
  const opts=a=>a.map(x=>[x,x]),q=esc(f.q)
  let extra=Object.entries({hour:'两小时起点',uid:'用户',target:'点击与悬停',webpage:'页面点击与悬停',sid:'访问'}).filter(([key])=>f[key]).map(([key,t])=>btn('clear:'+key,t+(' · '+esc(f[key]))+icon('X',12),'tagbtn')).join('')
- return `<div class="filters"><label class="ip">${icon('Search',16)}<input type="search" id="q" aria-label="搜索记录" value="${q}" placeholder="${p?(st.metric?'搜索页面名称':'搜索埋点名称'):l?'商机编号、用户、产品':u?'账号编号、手机号、单位':'访问编号、用户、产品'}"></label>${(scope==='all'?select('s','全部站点',sites.map(s=>[s.id,s.host])):'')+(!p?select('r','全部身份',roles.map((x,i)=>[i,x]).filter(([i])=>l?[1,2].includes(i):!u||i)): '')+(!u?select('p','全部产品',opts(uniq(rows.map(v=>v.p)))):'')+(v?select('ch','全部来源',opts(uniq(rows.map(v=>v.ch)))):e?select('type','全部行为',types):l?select('level','意向等级',levels)+select('status','跟进状态',statuses)+select('owner','负责人',owners):'')}${extra}${btn('reset','重置','link','RefreshCw')}</div>`
+ return `<div class="filters"><label class="ip">${icon('Search',16)}<input type="search" id="q" aria-label="搜索记录" value="${q}" placeholder="${p?(st.metric?'搜索页面名称':'搜索埋点名称'):l?'线索编号、用户、产品':u?'账号编号、手机号、单位':'访问编号、用户、产品'}"></label>${(scope==='all'?select('s','全部站点',sites.map(s=>[s.id,s.host])):'')+(!p?select('r','全部身份',roles.map((x,i)=>[i,x]).filter(([i])=>l?[1,2].includes(i):!u||i)): '')+(!u?select('p','全部产品',opts(uniq(rows.map(v=>v.p)))):'')+(v?select('ch','全部来源',opts(uniq(rows.map(v=>v.ch)))):e?select('type','全部行为',types):l?select('level','意向等级',levels)+select('status','跟进状态',statuses)+select('owner','负责人',owners):'')}${extra}${btn('reset','重置','link','RefreshCw')}</div>`
 }
 
 const numbers=a=>[sum(a,v=>v.pv),uniq(a.map(v=>v.uid)).length,a.length,a.filter(v=>v.login).length]
@@ -891,9 +891,9 @@ function bars(a,f,to,key='p'){
 }
 function pipeline(){
  let pending=leads.filter(l=>!l.status),hot=leads.filter(l=>!l.level),won=leads.filter(l=>l.status===2)
- let k=kpis([['活跃商机','BriefcaseBusiness',leads.length,'条','go:leads',0,null,'按账户和产品去重'],['高意向','Target',hot.length,'条','filter:level:0:leads',0,null,'占比 '+pct(hot.length,leads.length)],['待跟进','Clock3',pending.length,'条','filter:status:0:leads',0,null,'其中高意向 '+pending.filter(l=>!l.level).length+' 条'],['已转化','BadgeCheck',won.length,'条','filter:status:2:leads',0,null,'转化率 '+pct(won.length,leads.length)]])
+ let k=kpis([['活跃线索','BriefcaseBusiness',leads.length,'条','go:leads',0,null,'按账户和产品去重'],['高意向','Target',hot.length,'条','filter:level:0:leads',0,null,'占比 '+pct(hot.length,leads.length)],['待跟进','Clock3',pending.length,'条','filter:status:0:leads',0,null,'其中高意向 '+pending.filter(l=>!l.level).length+' 条'],['已转化','BadgeCheck',won.length,'条','filter:status:2:leads',0,null,'转化率 '+pct(won.length,leads.length)]])
  exp=exportRows('leads',leads)
- return k+columns(card('意向产品排行',bars(leads,l=>l.p,'leads')),card('商机跟进状态',donut('商机总数',statuses,statuses.map((_,i)=>leads.filter(l=>l.status===i).length),statuses.map((_,i)=>'filter:status:'+i+':leads'),icon('Info',16)+'仅统计个人用户和生态伙伴')),true)+comparison()+card('优先跟进',table('leads',pending.slice(0,6),true),more('go:leads'),'list')
+ return k+columns(card('意向产品排行',bars(leads,l=>l.p,'leads')),card('线索跟进状态',donut('线索总数',statuses,statuses.map((_,i)=>leads.filter(l=>l.status===i).length),statuses.map((_,i)=>'filter:status:'+i+':leads'),icon('Info',16)+'仅统计个人用户和生态伙伴')),true)+comparison()+card('优先跟进',table('leads',pending.slice(0,6),true),more('go:leads'),'list')
 }
 
 function comparison(){
@@ -902,7 +902,7 @@ function comparison(){
  const a=rows.filter(v=>v.site===s.id),b=leads.filter(v=>v.site===s.id)
  return [s,...numbers(a),b.length,b.filter(l=>!l.level).length,b.filter(l=>l.status===2).length]
  }).sort((a,b)=>b[3]-a[3])
- let heads=['网站','浏览量 PV','访客数 UV','访问次数','成功登录','商机','高意向','已转化']
+ let heads=['网站','浏览量 PV','访客数 UV','访问次数','成功登录','线索','高意向','已转化']
  compareRows=[heads,...data.map(([s,...a])=>[s.host,...a.map(n=>s.sample?n:'—')])]
  return card('站点对比',`<div class="tablebox"><table><thead><tr>${heads.map(x=>'<th>'+x+'</th>').join('')}<th>操作</th></tr></thead><tbody>${data.map(([s,...a])=>`<tr data-act="scope:${s.id}" tabindex="0"><td><b>${esc(s.host)}</b><small>${esc(s.name)}</small></td>${a.map(n=>'<td>'+(s.sample?fmt(n):'—')+'</td>').join('')}<td><span class="last">进入站点 ${icon('ChevronRight',14)}</span></td></tr>`).join('')}</tbody></table></div>`,btn('compare','导出对比','link','Download'),'list pad')
 }
@@ -914,7 +914,7 @@ function matches(v){
  return (f.r==null||v.r==f.r)&&(!f.s||v.site===f.s)&&(!f.login||v.login)&&(!f.uid||v.uid===f.uid)&&(!f.sid||v.id===f.sid)&&(!f.p||v.p===f.p)&&(!f.ch||v.ch===f.ch)&&(f.hour==null||Math.floor((v.t%day)/7200)*2==f.hour)&&(f.level==null||v.level==f.level)&&(f.status==null||v.status==f.status)&&(f.owner==null||v.owner==f.owner)
 }
 const eventPage=e=>e.type===1?'登录页':['首页','产品导航'].includes(e.target)?'首页':e.v.p+'详情页'
-const headers={visits:['访问编号','用户','身份','访问时间','登录时间','意向产品','访问来源','停留时长','操作'],users:['用户','身份','所属单位','最近访问','访问次数','兴趣产品','操作'],events:['行为时间','用户','身份','页面 / 产品','行为','埋点名称','时长','操作'],points:['埋点名称','点击次数','点击人数','悬停次数','累计悬停','平均悬停','操作'],leads:['商机编号','用户','意向产品','兴趣程度','最近行为','跟进状态','负责人','操作']}
+const headers={visits:['访问编号','用户','身份','访问时间','登录时间','意向产品','访问来源','停留时长','操作'],users:['用户','身份','所属单位','最近访问','访问次数','兴趣产品','操作'],events:['行为时间','用户','身份','页面 / 产品','行为','埋点名称','时长','操作'],points:['埋点名称','点击次数','点击人数','悬停次数','累计悬停','平均悬停','操作'],leads:['线索编号','用户','意向产品','兴趣程度','最近行为','跟进状态','负责人','操作']}
 const sortKeys={visits:{3:'t',7:'len'},users:{3:'t',4:'n'},events:{0:'t',6:'sec'},points:{1:'c',2:'uv',3:'h',4:'sec',5:'avg'},leads:{3:'level',4:'t'}}
 const rate=x=>x.h?(x.sec/x.h).toFixed(1)+' 秒':'—'
 const latest=v=>stamp(v.t)
@@ -963,7 +963,7 @@ function renderTable(){
 }
 function listPage(){
  const k=st.page
- let title={visits:'访问记录',users:'已登录用户',events:'行为明细',points:'埋点排行',leads:'商机明细'}[k]
+ let title={visits:'访问记录',users:'已登录用户',events:'行为明细',points:'埋点排行',leads:'线索明细'}[k]
  let action=k==='leads'?link('rules','查看意向规则'):k==='events'?more('go:points','按埋点查看'):k==='points'?seg('dim',['按按钮','按页面'],st.metric):k==='visits'?seg('log',['全部访问','成功登录'],st.f.login?1:0):'<span class="sub">按账户去重</span>'
  return card(title,filters()+'<div id="results"></div>',action,'list')
 }
@@ -973,7 +973,7 @@ function siteList(){
 }
 function editSite(id){
  let s=site(id)
- popup(s?'编辑站点':'新增站点',`<form id="siteForm"><label>站点名称<input required id="sitename" maxlength="32" value="${esc(s?.name)}" placeholder="例如，品牌官网"></label><label>网站域名<input required id="host" maxlength="150" placeholder="例如，example.com" value="${esc(s?.host)}" ${s?'readonly':''}></label>${!s||s.id!=='main'?`<label class="check"><input type="checkbox" id="sample" ${s?.sample?'checked':''}>载入独立的演示数据</label>`:''}<p>域名用于区分访问记录、用户和商机，创建后不可修改。演示数据仅用于预览交互。</p><p class="error" role="alert"></p><button hidden>确认</button></form>`,btn('close','取消')+btn('saveSite:'+(id||''),s?'保存修改':'创建并切换','btn primary'))
+ popup(s?'编辑站点':'新增站点',`<form id="siteForm"><label>站点名称<input required id="sitename" maxlength="32" value="${esc(s?.name)}" placeholder="例如，品牌官网"></label><label>网站域名<input required id="host" maxlength="150" placeholder="例如，example.com" value="${esc(s?.host)}" ${s?'readonly':''}></label>${!s||s.id!=='main'?`<label class="check"><input type="checkbox" id="sample" ${s?.sample?'checked':''}>载入独立的演示数据</label>`:''}<p>域名用于区分访问记录、用户和线索，创建后不可修改。演示数据仅用于预览交互。</p><p class="error" role="alert"></p><button hidden>确认</button></form>`,btn('close','取消')+btn('saveSite:'+(id||''),s?'保存修改':'创建并切换','btn primary'))
  $('#siteForm').onsubmit=e=>{e.preventDefault();saveSite(id)}
  $('#sitename').focus()
 }
@@ -992,21 +992,21 @@ function timeline(a,highlight,full=false){
 const person=v=>`<div class="person flex"><span class="avatar av${v.r}">${icon(v.r===2?'Building2':'UserRound',24)}</span><div><h2>${userName(v)}　${role(v.r)}</h2><p class="sublines">${v.uid}　·　${esc(domain(v.site))}</p></div></div>`
 function visit(id,at){
  let v=rows.find(x=>x.id===id);if(!v)return
- popup('访问详情 · '+v.id,person(v)+summary([['访问时间',stamp(v.t)],['停留时长',dur(v.end-v.t)],['登录时间',v.login?stamp(v.login):v.r?'沿用登录态':'—'],['来源 / 设备',v.ch+' · '+v.device],['访问产品',v.p],['页面浏览',v.pv+' 次']])+ch('访问轨迹',link('filter:sid:'+id+':events','查看全部行为'))+timeline(v.ev,at),btn('close','关闭')+(v.r?btn('profile:'+v.uid,'用户画像'):'')+(v.lid?btn('report:'+v.lid,'商机分析','btn primary','ArrowUpRight'):''))
+ popup('访问详情 · '+v.id,person(v)+summary([['访问时间',stamp(v.t)],['停留时长',dur(v.end-v.t)],['登录时间',v.login?stamp(v.login):v.r?'沿用登录态':'—'],['来源 / 设备',v.ch+' · '+v.device],['访问产品',v.p],['页面浏览',v.pv+' 次']])+ch('访问轨迹',link('filter:sid:'+id+':events','查看全部行为'))+timeline(v.ev,at),btn('close','关闭')+(v.r?btn('profile:'+v.uid,'用户画像'):'')+(v.lid?btn('report:'+v.lid,'线索分析','btn primary','ArrowUpRight'):''))
  if(at)$('.focusEvent')?.scrollIntoView({block:'center'})
 }
 function profile(v){
  let linked=leads.filter(x=>x.uid===v.uid),a=v.a,ev=a.flatMap(x=>x.ev),login=a.find(x=>x.login)
  return card('账户信息',person(v)+summary([['手机号',v.phone||'—'],['所属单位',v.org||'—'],['最近成功登录',login?stamp(login.login):'本期未登录'],['访问次数',v.n+' 次'],['点击次数',ev.filter(x=>x.type===3).length+' 次'],['累计鼠标悬停',dur(Math.round(sum(ev,x=>x.type===2?x.sec:0)))]]),link('filter:uid:'+v.uid+':events','查看用户行为'),'pad')+
- (linked.length?card('关联商机',table('leads',linked,true),'','list pad'):'')+card('最近访问',table('visits',a.slice(0,10),true),more('filter:uid:'+v.uid+':visits'),'list')
+ (linked.length?card('关联线索',table('leads',linked,true),'','list pad'):'')+card('最近访问',table('visits',a.slice(0,10),true),more('filter:uid:'+v.uid+':visits'),'list')
 }
-const rulesText='<h3>高意向</h3><p>所选时间内提交过试用申请。</p><h3>中意向</h3><p>至少两天访问同一产品，并有下载、体验 Demo 或单次观看 / 阅读满 2 分钟的记录。</p><h3>低意向</h3><p>浏览过产品，尚未满足以上条件。</p><div class="hint">同一站点、账户和产品合并为一条商机。游客和内部员工不生成商机。意向随统计周期重新计算，跟进状态单独保存。</div>'
+const rulesText='<h3>高意向</h3><p>所选时间内提交过试用申请。</p><h3>中意向</h3><p>至少两天访问同一产品，并有下载、体验 Demo 或单次观看 / 阅读满 2 分钟的记录。</p><h3>低意向</h3><p>浏览过产品，尚未满足以上条件。</p><div class="hint">同一站点、账户和产品合并为一条线索。游客和内部员工不生成线索。意向随统计周期重新计算，跟进状态单独保存。</div>'
 function report(v){
  let reason=['提交了试用申请，建议确认试用时间和需求。','在多个日期访问并深入体验了产品，建议了解使用场景。','尚未提交试用申请，建议继续观察复访和体验情况。'][v.level]
  let strongest=v.ev.filter(e=>[4,5,6,7,8].includes(e.type))
  return card(v.p+'　'+lv(v.level),`<div class="row wrap">${person(v)}${link('profile:'+v.uid,'查看用户画像')}</div><div class="hint">${icon('Target')}${reason}</div>`,link('rules','意向规则'),'pad')+columns(
  card('行为证据',`<div class="sub">${when()}　·　访问 ${v.days} 天　·　共 ${v.n} 次</div>${timeline(st.metric?v.ev:strongest.length?strongest:v.ev.filter(e=>[0,3].includes(e.type)),null,true)}`,seg('metric',['关键行为','全部行为'],st.metric)),
- card('跟进记录',summary([['商机编号',v.id],['跟进状态',statusTag(v.status)],['负责人',owners[v.owner]],['最近行为',stamp(v.t)]])+(v.notes.length?v.notes.map(n=>`<div class="noteitem"><b>${esc(n.by)}</b>　<small>${esc(n.time)}</small><p>${esc(n.text)}</p></div>`).join(''):empty('还没有跟进记录',link('follow','添加记录'))),btn('follow','更新跟进','btn primary sm','Pencil')))
+ card('跟进记录',summary([['线索编号',v.id],['跟进状态',statusTag(v.status)],['负责人',owners[v.owner]],['最近行为',stamp(v.t)]])+(v.notes.length?v.notes.map(n=>`<div class="noteitem"><b>${esc(n.by)}</b>　<small>${esc(n.time)}</small><p>${esc(n.text)}</p></div>`).join(''):empty('还没有跟进记录',link('follow','添加记录'))),btn('follow','更新跟进','btn primary sm','Pencil')))
 }
 function follow(){
  let v=leads.find(x=>x.id===st.id)
@@ -1116,10 +1116,10 @@ function act(key){
  case 'compare':csv(true);break
  case 'csv':csv();break
  case 'print':window.print();break
- case 'search':dialog('搜索访问、用户和商机','<label><input type="search" id="lookup" placeholder="搜索编号、手机号尾号或产品"></label><p>'+siteName()+' · '+when()+'</p><div id="findings"></div>');search();$('#lookup').focus();break
+ case 'search':dialog('搜索访问、用户和线索','<label><input type="search" id="lookup" placeholder="搜索编号、手机号尾号或产品"></label><p>'+siteName()+' · '+when()+'</p><div id="findings"></div>');search();$('#lookup').focus();break
  case 'rules':dialog('意向判定规则',rulesText);break
  case 'account':dialog('当前账号',summary([['管理员','林晓'],['访问范围','全部站点'],['站点数量',sites.length],['环境','本地演示']])+btn('go:sites','管理站点','btn','Globe'));break
- case 'help':dialog('使用说明','<h3>从一次访问查看商机</h3><p>选择 allfde.com 和近 7 天，在最近访问打开 S-18428，然后查看用户画像或商机 L-001。点击时间线中的访问编号可以核对行为。</p><h3>统计口径</h3><p>PV 统计页面浏览事件，UV 按站点和账号或访客编号去重。访问次数按访问编号计数。成功登录不含沿用登录态。悬停仅统计桌面端。较上期对比前一个等长周期。</p><h3>演示范围</h3><p>数据截至 2026 年 12 月 18 日 10:45，今日尚未结束。所有数据均为模拟，新增网站与跟进记录仅在本地保存。</p><h3>快捷键</h3><p>/ 搜索导航　⌘ / Ctrl + K 全局搜索　Esc 关闭</p>');break
+ case 'help':dialog('使用说明','<h3>从一次访问查看线索</h3><p>选择 allfde.com 和近 7 天，在最近访问打开 S-18428，然后查看用户画像或线索 L-001。点击时间线中的访问编号可以核对行为。</p><h3>统计口径</h3><p>PV 统计页面浏览事件，UV 按站点和账号或访客编号去重。访问次数按访问编号计数。成功登录不含沿用登录态。悬停仅统计桌面端。较上期对比前一个等长周期。</p><h3>演示范围</h3><p>数据截至 2026 年 12 月 18 日 10:45，今日尚未结束。所有数据均为模拟，新增网站与跟进记录仅在本地保存。</p><h3>快捷键</h3><p>/ 搜索导航　⌘ / Ctrl + K 全局搜索　Esc 关闭</p>');break
  }
 }
 document.addEventListener('click',e=>{

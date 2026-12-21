@@ -3,7 +3,7 @@ function matches(v){
  return (f.r==null||v.r==f.r)&&(!f.s||v.site===f.s)&&(!f.login||v.login)&&(!f.uid||v.uid===f.uid||v.ev?.some(e=>e.v.uid===f.uid))&&(!f.sid||v.id===f.sid)&&(!f.p||v.p===f.p||v.ev?.some(e=>e.v.p===f.p))&&(!f.ch||v.ch===f.ch)&&(f.hour==null||Math.floor((v.t%day)/7200)*2==f.hour)&&(f.level==null||v.level==f.level)&&(f.status==null||v.status==f.status)&&(f.owner==null||v.owner==f.owner)
 }
 const eventPage=e=>e.page
-const headers={visits:['访问编号','用户','身份','访问时间','登录时间','内容 / 产品','访问来源','停留时长','操作'],users:['用户','身份','所属单位','最近访问','访问次数','兴趣产品','操作'],events:['行为时间','用户','身份','页面 / 产品','行为','埋点名称','时长','操作'],points:['埋点名称','点击次数','点击人数','悬停次数','累计悬停','平均悬停','曝光人数','点击率','操作'],leads:['商机编号','用户','内容 / 产品','兴趣程度','最近行为','跟进状态','负责人','操作']}
+const headers={visits:['访问编号','用户','身份','访问时间','登录时间','内容 / 产品','访问来源','停留时长','操作'],users:['用户','身份','所属单位','最近访问','访问次数','兴趣产品','操作'],events:['行为时间','用户','身份','页面 / 产品','行为','埋点名称','时长','操作'],points:['埋点名称','点击次数','点击人数','悬停次数','累计悬停','平均悬停','曝光人数','点击率','操作'],leads:['线索编号','用户','内容 / 产品','兴趣程度','最近行为','跟进状态','负责人','操作']}
 const sortKeys={visits:{3:'t',7:'len'},users:{3:'t',4:'n'},events:{0:'t',6:'sec'},points:{1:'c',2:'uv',3:'h',4:'sec',5:'avg',6:'seen'},leads:{3:'level',4:'t'}}
 const rate=x=>x.h?(x.sec/x.h).toFixed(1)+' 秒':'—'
 const latest=v=>stamp(v.t)
@@ -54,7 +54,7 @@ function renderTable(){
 }
 function listPage(){
  const k=st.page
- let title={visits:'访问记录',users:'已登录用户',events:'行为明细',points:'埋点排行',leads:'商机明细'}[k]
+ let title={visits:'访问记录',users:'已登录用户',events:'行为明细',points:'埋点排行',leads:'线索明细'}[k]
  let action=k==='leads'?link('rules','查看意向规则'):k==='events'?more('go:points','按埋点查看'):k==='points'?seg('dim',['按按钮','按页面'],st.metric):k==='visits'?seg('log',['全部访问','成功登录'],st.f.login?1:0):'<span class="sub">按账户去重</span>'
  return card(title,filters()+'<div id="results"></div>',action,'list')
 }

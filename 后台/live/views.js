@@ -53,8 +53,8 @@ function bars(a,f,to,key='p'){
 }
 function pipeline(){
  let pending=leads.filter(l=>!l.status),hot=leads.filter(l=>!l.level),won=leads.filter(l=>l.status===2)
- let k=kpis([['活跃商机','BriefcaseBusiness',leads.length,'条','go:leads',0,null,'按账户和产品去重'],['高意向','Target','—','','rules',0,null,'正式申请未接入'],['待跟进','Clock3',pending.length,'条','filter:status:0:leads',0,null,'其中高意向 '+pending.filter(l=>!l.level).length+' 条'],['已转化','BadgeCheck',won.length,'条','filter:status:2:leads',0,null,'转化率 '+pct(won.length,leads.length)]])
+ let k=kpis([['活跃线索','BriefcaseBusiness',leads.length,'条','go:leads',0,null,'按账户和产品去重'],['高意向','Target','—','','rules',0,null,'正式申请未接入'],['待跟进','Clock3',pending.length,'条','filter:status:0:leads',0,null,'其中高意向 '+pending.filter(l=>!l.level).length+' 条'],['已转化','BadgeCheck',won.length,'条','filter:status:2:leads',0,null,'转化率 '+pct(won.length,leads.length)]])
  exp=exportRows('leads',leads)
  if(!leads.length)return k+card('线索分析',empty('暂未产生符合条件的线索。请使用个人用户或伙伴登录后阅读产品资料。',openSite))
- return k+columns(card('意向产品排行',bars(leads,l=>l.p,'leads')),card('商机跟进状态',donut('商机总数',statuses,statuses.map((_,i)=>leads.filter(l=>l.status===i).length),statuses.map((_,i)=>'filter:status:'+i+':leads'),icon('Info',16)+'仅统计个人用户和生态伙伴')),true)+comparison()+card('优先跟进',table('leads',pending.slice(0,6),true),more('go:leads'),'list')
+ return k+columns(card('意向产品排行',bars(leads,l=>l.p,'leads')),card('线索跟进状态',donut('线索总数',statuses,statuses.map((_,i)=>leads.filter(l=>l.status===i).length),statuses.map((_,i)=>'filter:status:'+i+':leads'),icon('Info',16)+'仅统计个人用户和生态伙伴')),true)+comparison()+card('优先跟进',table('leads',pending.slice(0,6),true),more('go:leads'),'list')
 }
