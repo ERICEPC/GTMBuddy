@@ -1,10 +1,10 @@
 function timeline(a,highlight,full=false){
- return `<div class="timeline">${a.map(e=>`<div class="event ${highlight==e.t?'focusEvent':''}"><time>${full?stamp(e.t).slice(0,5)+'<br>':''}${clock(e.t)}</time><div class="trail"></div><div><b>${types[e.type]} · ${e.target}</b><p>${[e.detail,e.sec?dur(e.sec):'',full?link('visit:'+e.v.id+':'+e.t,e.v.id):e.v.p,roles[e.v.r]].filter(Boolean).join('　')}</p></div></div>`).join('')}</div>`
+ return `<div class="timeline">${a.map(e=>`<div class="event ${highlight===e.raw.id?'focusEvent':''}"><time>${full?stamp(e.t).slice(0,5)+'<br>':''}${clock(e.t)}</time><div class="trail"></div><div><b>${types[e.type]} · ${e.target}</b><p>${[e.detail,e.sec?dur(e.sec):'',full?link('visit:'+e.v.id+':'+e.raw.id,e.v.id):e.v.p,roles[e.v.r]].filter(Boolean).join('　')}</p></div></div>`).join('')}</div>`
 }
 const person=v=>`<div class="person flex"><span class="avatar av${v.r}">${icon(v.r===2?'Building2':'UserRound',24)}</span><div><h2>${userName(v)}　${role(v.r)}</h2><p class="sublines">${v.uid}　·　${esc(domain(v.site))}</p></div></div>`
 function visit(id,at){
  let v=rows.find(x=>x.id===id);if(!v)return
- popup('访问详情 · '+v.id,person(v)+summary([['访问时间',stamp(v.t)],['停留时长',dur(v.end-v.t)],['登录时间',v.login?stamp(v.login):v.r?'沿用登录态':'—'],['来源 / 设备',v.ch+' · '+v.device],['涉及内容',v.products.join('、')||v.p],['页面浏览',v.pv+' 次']])+ch('访问轨迹',link('filter:sid:'+id+':events','查看全部行为'))+timeline(v.ev,at),btn('close','关闭')+(v.r?btn('profile:'+v.uid,'用户画像'):'')+(v.lid?btn('report:'+v.lid,'线索分析','btn primary','ArrowUpRight'):''))
+ popup('访问详情 · '+v.id,person(v)+summary([['访问时间',stamp(v.t)],['停留时长',dur(v.end-v.t)],['登录时间',v.login?stamp(v.login):v.r?'沿用登录态':'—'],['来源 / 设备',v.ch+' · '+v.device],['涉及内容',v.products.join('、')||v.p],['页面浏览',v.pv+' 次']])+(pilot?visitMetrics(v):'')+ch('访问轨迹',link('filter:sid:'+id+':events','查看全部行为'))+timeline(v.ev,at),btn('close','关闭')+(v.r?btn('profile:'+v.uid,'用户画像'):'')+(v.lid?btn('report:'+v.lid,'线索分析','btn primary','ArrowUpRight'):''))
  if(at)$('.focusEvent')?.scrollIntoView({block:'center'})
 }
 function profile(v){
@@ -12,10 +12,10 @@ function profile(v){
  return card('账户信息',person(v)+summary([['手机号',v.phone||'—'],['所属单位',v.org||'—'],['最近成功登录',login?stamp(login.login):'本期沿用登录态'],['访问次数',v.n+' 次'],['点击次数',ev.filter(x=>x.type===3).length+' 次'],['累计鼠标悬停',dur(Math.round(sum(ev,x=>x.type===2?x.sec:0)))]]),link('filter:uid:'+v.uid+':events','查看用户行为'),'pad')+
  (linked.length?card('关联线索',table('leads',linked,true),'','list pad'):'')+card('最近访问',table('visits',a.slice(0,10),true),more('filter:uid:'+v.uid+':visits'),'list')
 }
-const rulesText='<h3>高意向</h3><p>本地预约禁用提交，不产生已确认的高意向申请。</p><h3>中意向</h3><p>至少两天访问同一产品，并有资料交付或同一材料观看、阅读覆盖至少 50%。</p><h3>低意向</h3><p>浏览过产品，尚未满足以上条件。</p><div class="hint">同一站点、账户和产品合并为一条线索。游客和内部员工不生成线索。意向随统计周期重新计算，跟进状态单独保存。</div>'
+const rulesText=pilot?'<h3>高意向</h3><p>已识别的外部会话中有服务端已受理申请。</p><h3>中意向</h3><p>同一核验会话跨日访问，且完成交付或同一资料覆盖至少 50%。</p><h3>低意向</h3><p>已识别个人或伙伴的有效浏览。跨次登录暂不合并。匿名申请在行为明细查看。</p>':'<h3>高意向</h3><p>本地预约禁用提交，不产生已确认的高意向申请。</p><h3>中意向</h3><p>至少两天访问同一产品，并有资料交付或同一材料观看、阅读覆盖至少 50%。</p><h3>低意向</h3><p>浏览过产品，尚未满足以上条件。</p><div class="hint">同一站点、账户和产品合并为一条线索。游客和内部员工不生成线索。意向随统计周期重新计算，跟进状态单独保存。</div>'
 function report(v){
  let reason=['提交了试用申请，建议确认试用时间和需求。','在多个日期访问并深入体验了产品，建议了解使用场景。','尚未提交试用申请，建议继续观察复访和体验情况。'][v.level]
- let strongest=v.ev.filter(e=>[4,5,6,7,8].includes(e.type))
+ let strongest=v.ev.filter(e=>[4,5,6,7,8].includes(e.type)||e.raw.name==='form_result')
  return card(v.p+'　'+lv(v.level),`<div class="row wrap">${person(v)}${link('profile:'+v.uid,'查看用户画像')}</div><div class="hint">${icon('Target')}${reason}</div>`,link('rules','意向规则'),'pad')+columns(
  card('行为证据',`<div class="sub">${when()}　·　访问 ${v.days} 天　·　共 ${v.n} 次</div>${timeline(st.metric?v.ev:strongest.length?strongest:v.ev,null,true)}`,seg('metric',['关键行为','全部行为'],st.metric)),
  card('跟进记录',summary([['线索编号',v.id],['跟进状态',statusTag(v.status)],['负责人',owners[v.owner]],['最近行为',stamp(v.t)]])+(v.notes.length?v.notes.map(n=>`<div class="noteitem"><b>${esc(n.by)}</b>　<small>${esc(n.time)}</small><p>${esc(n.text)}</p></div>`).join(''):empty('还没有跟进记录',link('follow','添加记录'))),btn('follow','更新跟进','btn primary sm','Pencil')))
@@ -27,6 +27,6 @@ function follow(){
 function saveFollow(){
  let v=leads.find(x=>x.id===st.id),text=$('#note').value.trim(),status=+$('#modal [data-key=newStatus]').value,owner=+$('#modal [data-key=newOwner]').value
  if(!text&&status===v.status&&owner===v.owner){$('.error').textContent='请填写备注或更改跟进状态、负责人';return}
- updates[v.id]={owner,status,notes:[{by:'本机',time:new Date().toLocaleString('zh-CN',{hour12:false}),text:[statuses[status]+' · '+owners[owner],text].filter(Boolean).join('\n')},...v.notes]}
+ updates[v.id]={owner,status,notes:[{by:pilot?'运营':'本机',time:new Date().toLocaleString('zh-CN',{hour12:false}),text:[statuses[status]+' · '+owners[owner],text].filter(Boolean).join('\n')},...v.notes]}
  let stored=save();modal.close();aggregate();render();toast(stored?'跟进记录已保存':'当前浏览器无法持久保存，仅在本次预览中有效')
 }

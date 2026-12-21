@@ -12,7 +12,7 @@ function cells(k,v,i){
  if(k==='visits')return [id,who(v),role(v.r),latest(v),v.login?clock(v.login):'—',v.p,v.ch,dur(v.end-v.t),'查看轨迹']
  if(k==='users')return [who(v)+domainCell(v),role(v.r),v.org||'—',latest(v),v.n,uniq(v.a.map(a=>a.p)).join('、'),'用户画像']
  if(k==='events')return [latest(v)+domainCell(v.v),who(v.v),role(v.v.r),eventPage(v)+(v.v.p!==v.page?'<small>'+v.v.p+'</small>':''),badge(types[v.type],v.type===2?'':v.type===8?'green':'blue'),v.target+(v.detail?'<small>'+v.detail+'</small>':''),v.sec?dur(v.sec):'—','查看轨迹']
- if(k==='points')return [rank(i)+v.target,fmt(v.c),fmt(v.uv),fmt(v.h),v.h?dur(Math.round(v.sec)):'—',rate(v),v.seen,pct(v.uv,v.seen),'查看明细']
+ if(k==='points')return [rank(i)+v.target,fmt(v.c),fmt(v.uv),fmt(v.h),v.h?dur(Math.round(v.sec)):'—',rate(v),v.seen,v.seen?pct(v.reached,v.seen):'—','查看明细']
  return [id,who(v),v.p,lv(v.level),latest(v),statusTag(v.status),owners[v.owner],'分析报告']
 }
 function exportRows(k,a){
@@ -24,7 +24,7 @@ function table(k,a,short=false,start=0){
  const skip=short&&k==='visits'?[4]:[]
  const th=headers[k].map((n,i)=>{let key=sortKeys[k][i];return skip.includes(i)?'':`<th>${!short&&key?btn('sort:'+key,n+icon(st.sort===key?st.dir===1?'ChevronUp':'ChevronDown':'ArrowUpDown',13),'sort'):n}</th>`}).join('')
  return `<div class="tablebox"><table><thead><tr>${th}</tr></thead><tbody>${a.map((v,i)=>{
- let act=k==='points'?'filter:'+(st.metric?'webpage':'target')+':'+v.target+':events':k==='events'?'visit:'+v.v.id+':'+v.t:k==='users'?'profile:'+v.uid:k==='leads'?'report:'+v.id:'visit:'+v.id
+ let act=k==='points'?'filter:'+(st.metric?'webpage':'target')+':'+v.target+':events':k==='events'?'visit:'+v.v.id+':'+v.raw.id:k==='users'?'profile:'+v.uid:k==='leads'?'report:'+v.id:'visit:'+v.id
  return `<tr tabindex="0" data-act="${esc(act)}">${cells(k,v,i+start).map((x,n)=>skip.includes(n)?'':`<td>${n===headers[k].length-1?'<span class="last">'+x+icon('ChevronRight',13)+'</span>':x}</td>`).join('')}</tr>`
  }).join('')}</tbody></table></div>`
 }
@@ -32,16 +32,21 @@ function renderTable(){
  let k=st.page,f=st.f,q=(f.q||'').trim().toLowerCase()
  let list={visits:rows,users,events,points,leads}[k]
  if(k==='events'&&(f.target||f.webpage||f.type==keys.indexOf('element_impression')))list=points.slice().reverse()
+ if (pilot && k==='events' && ['view_active','view_end'].includes(keys[f.type])) {
+   list=raw.filter(e=>e.t>=base-(st.offset+st.days-1)*day && e.t<base+(1-st.offset)*day && (!mineOnly||e.v.visitor===currentBrowser)).reverse()
+ }
  if(k==='points')headers.points[0]=st.metric?'页面名称':'埋点名称'
  if(k==='points')list=group(points.filter(e=>matches(e.v)),e=>st.metric?eventPage(e):e.target).map(([target,a])=>{
  let c=a.filter(e=>e.type===3),h=a.filter(e=>e.type===2),sec=sum(h,e=>e.sec)
- const seen=uniq(a.filter(e=>e.raw.name==='element_impression'||e.type===3).map(e=>e.v.visitor)).length
- return {target,a,seen,c:c.length,h:h.length,uv:uniq(c.map(e=>e.v.visitor)).length,sec,avg:h.length?sec/h.length:0}
+ const exposed=new Set(a.filter(e=>e.raw.name==='element_impression').map(e=>e.v.visitor))
+ const seen=exposed.size
+ const reached=uniq(c.filter(e=>exposed.has(e.v.visitor)).map(e=>e.v.visitor)).length
+ return {target,a,seen,reached,c:c.length,h:h.length,uv:uniq(c.map(e=>e.v.visitor)).length,sec,avg:h.length?sec/h.length:0}
  }).filter(x=>x.a.length).sort((a,b)=>b.c-a.c)
  visible=list.filter(x=>{
  if(k==='points')return x.target.toLowerCase().includes(q)
  let v=x.v||x
- return matches(v)&&(f.type==null||f.type==x.type)&&(!f.webpage||eventPage(x)===f.webpage)&&(!f.target||x.target===f.target)&&(!q||[v.id,v.uid,v.p,v.phone,v.org,domain(v.site),x.target,x.page,roles[v.r],x.type!=null?types[x.type]:''].join(' ').toLowerCase().includes(q))
+ return matches(v)&&(f.type==null||f.type==x.type)&&(!f.webpage||eventPage(x)===f.webpage)&&(!f.target||x.target===f.target)&&(!q||[v.id,v.uid,v.p,v.phone,v.org,domain(v.site),x.target,x.detail,x.page,roles[v.r],x.type!=null?types[x.type]:''].join(' ').toLowerCase().includes(q))
  })
  if(st.sort){let val=x=>st.sort==='len'?x.end-x.t:x[st.sort];visible.sort((a,b)=>st.dir*(val(a)-val(b)))}
  let n=visible.length,max=Math.max(1,Math.ceil(n/limit));st.num=Math.min(max,Math.max(1,st.num))
@@ -55,6 +60,6 @@ function renderTable(){
 function listPage(){
  const k=st.page
  let title={visits:'访问记录',users:'已登录用户',events:'行为明细',points:'埋点排行',leads:'线索明细'}[k]
- let action=k==='leads'?link('rules','查看意向规则'):k==='events'?more('go:points','按埋点查看'):k==='points'?seg('dim',['按按钮','按页面'],st.metric):k==='visits'?seg('log',['全部访问','成功登录'],st.f.login?1:0):'<span class="sub">按账户去重</span>'
+ let action=k==='leads'?link('rules','查看意向规则'):k==='events'?more('go:points','按埋点查看'):k==='points'?seg('dim',['按按钮','按页面'],st.metric):k==='visits'?seg('log',['全部访问','成功登录'],st.f.login?1:0):'<span class="sub">登录用户</span>'
  return card(title,filters()+'<div id="results"></div>',action,'list')
 }

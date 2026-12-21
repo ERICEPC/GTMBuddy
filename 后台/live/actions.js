@@ -24,12 +24,12 @@ function render(reset=false){
  let k=st.page,html='',obj
  exp=[];visible=[]
  if(k==='sites')html=siteList()
- else if(!rows.length)html=card('官网访问',empty(online===false?'官网采集服务未连接，正在重试':online?'所选时间暂无访问。打开测试官网后，记录将在几秒内出现。':'正在连接本地官网…',openSite))
+ else if(!rows.length)html=card('官网访问',empty(online===false?'官网采集服务未连接，正在重试':online?(pilot?'当前范围暂无客服产品访问，打开产品页后几秒内可查看记录。':'所选时间暂无访问。打开测试官网后，记录将在几秒内出现。'):'正在连接采集服务…',openSite))
  else if(k==='overview')html=overview()
  else if(k==='pipeline')html=pipeline()
  else if(k==='profile'||k==='report'){obj=(k==='profile'?users:leads).find(x=>x.id===st.id);html=obj?(k==='profile'?profile(obj):report(obj)):empty('当前范围内未找到记录',link('go:'+pane(),'返回列表'))}
  else html=listPage()
- content.innerHTML=pagehead()+html
+ content.innerHTML=pagehead()+(pilot?pilotTools():'')+html
  if($('#results'))renderTable()
  if(!rows.length&&$('[data-act=csv]'))$('[data-act=csv]').disabled=true
  draw();syncStatus();if(reset)content.animate([{opacity:.65},{opacity:1}],{duration:150})
@@ -63,6 +63,18 @@ function act(key){
  case 'mini':document.body.classList.toggle('os-compact');shell();break
  case 'go':navigate(x);break
  case 'close':modal.close();break
+ case 'acceptedForms':navigate('events',{type:keys.indexOf('form_result'),q:'已受理'});break
+ case 'scopePilot':
+   mineOnly=!mineOnly
+   currentBrowser=browserId()
+   st.num=1
+   st.f={}
+   aggregate()
+   render()
+   break
+ case 'exitPilot':
+   operatorRequest('logout',{}).then(r=>{if(r.ok||r.status===401)location.reload();else toast('退出失败，请重试')}).catch(()=>toast('退出失败，请重试'))
+   break
  case 'switch':switcher();break
  case 'sync':changed=true;syncLive();break
  case 'profile':case 'report':navigate(a,{}, {id:x});break
@@ -88,7 +100,9 @@ function act(key){
  case 'search':dialog('搜索访问、用户和线索','<label><input type="search" id="lookup" placeholder="搜索编号、手机号尾号或产品"></label><p>'+siteName()+' · '+when()+'</p><div id="findings"></div>');search();$('#lookup').focus();break
  case 'rules':dialog('意向判定规则',rulesText);break
  case 'account':navigate('sites');break
- case 'help':dialog('本地采集说明','<p>打开 18553 官网，点击产品、翻页或登录，再到行为日志查看时间和身份。每 2 秒读取新增记录。查看抽屉时暂停重绘，关闭后恢复。</p><h3>统计范围</h3><p>同一浏览器 30 分钟内共用一个访问编号。访客按浏览器去重，访问轨迹保留每个动作发生时的身份。企业账号暂按本次会话编号展示。主表不列曝光和计时心跳。表单为禁提交预览，演示框架加载仅代表框架已返回。</p><h3>测试数据</h3><p>数据保存在本机，禁止使用真实客户资料。跟进编辑仅保存在中台浏览器。中台测试页仅供本机使用。</p>');break
+ case 'help':
+   if(pilot)return dialog('客服小浣熊采集说明','<p>点击「打开客服小浣熊」后操作，回到本页选择「只看本机」。点击访问编号查看轨迹，弹窗打开时暂停重绘。</p><p>阅读须实际显示满 2 秒。视频记录实播区间，拖动跨度不计。权限弹窗和成功交付分别统计。申请以服务端受理为准。</p><p>同一浏览器连续 30 分钟无活动后重新编号。账号仅在核验会话内关联。跟进备注保存在此浏览器。</p>')
+   dialog('本地采集说明','<p>打开 18553 官网，点击产品、翻页或登录，再到行为日志查看时间和身份。每 2 秒读取新增记录。查看抽屉时暂停重绘，关闭后恢复。</p><h3>统计范围</h3><p>同一浏览器 30 分钟内共用一个访问编号。访客按浏览器去重，访问轨迹保留每个动作发生时的身份。企业账号暂按本次会话编号展示。主表不列曝光和计时心跳。表单为禁提交预览，演示框架加载仅代表框架已返回。</p><h3>测试数据</h3><p>数据保存在本机，禁止使用真实客户资料。跟进编辑仅保存在中台浏览器。中台测试页仅供本机使用。</p>');break
  }
 }
 document.addEventListener('click',e=>{
@@ -104,7 +118,7 @@ document.addEventListener('input',e=>{
  if(id==='navq')tree(value.trim())
 })
 document.addEventListener('keydown',e=>{
- if(modal.open||e.isComposing)return
+ if(modal.open||e.isComposing||$('#pilot-login'))return
  if(e.key==='Escape'){if($('#navq').value){$('#navq').value='';tree()}else menu(false);return}
  if(e.key==='Enter'&&e.target.id==='navq')return $('.os-tree a')?.click()
  if(e.target.closest('input,select,textarea'))return

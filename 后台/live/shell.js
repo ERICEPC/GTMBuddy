@@ -3,7 +3,7 @@ const pages={overview:['访问概览',0,'LayoutDashboard'],visits:['访问日志
 const folded=new Set,modal=$('#modal'),side=$('#side'),content=$('#content'),main=$('main')
 const pane=()=>({profile:'users',report:'leads'})[st.page]||st.page
 const info=(title,text)=>`<div><small>${title}</small><b>${text}</b></div>`
-const badge=(v,c='blue')=>`<span class="badge ${c}">${esc(v)}</span>`,role=r=>badge(roles[r],['','blue','green','violet'][r]),statusTag=x=>badge(statuses[x],['amber','blue','green',''][x]),lv=x=>badge(levels[x],['red','amber','blue'][x])
+const badge=(v,c='blue')=>`<span class="badge ${c}">${esc(v)}</span>`,role=r=>badge(roles[r],['','blue','green','violet','amber'][r]),statusTag=x=>badge(statuses[x],['amber','blue','green',''][x]),lv=x=>badge(levels[x],['red','amber','blue'][x])
 const seg=(key,a,sel)=>`<div class="seg">${a.map((n,i)=>btn(key+':'+i,n,sel===i?'on':'')).join('')}</div>`
 const summary=list=>'<div class="summary">'+list.map(([a,b])=>info(a,b)).join('')+'</div>'
 const empty=(msg='暂无数据',action='')=>`<div class="empty"><img width="80" height="65" src="${emptyPic}" alt=""><p>${msg}</p>${action}</div>`
@@ -23,9 +23,9 @@ function shell(){
  side.innerHTML=`<div class="os-brand-row"><a class="os-brand" data-act="go:overview" href="#overview"><img src="${mascot}" alt=""><span>GTM <b>中台</b></span></a>${ib('mini',compact?'PanelLeftOpen':'PanelLeftClose',compact?'展开侧栏':'收起侧栏','os-icon os-compact-toggle')}${ib('menu','X','关闭导航','os-icon os-close')}</div>
  <button class="os-scope" data-act="switch" title="切换站点"><span class="os-scope-icon">${icon('Globe')}</span><span><strong>${siteName()}</strong><small>${scope==='all'?sites.length+' 个站点':esc(site(scope).name)}</small></span>${icon('ChevronsUpDown',15)}</button>
  <div class="os-nav-search">${icon('Search',15)}<input type="search" id="navq" aria-label="搜索导航" placeholder="搜索导航"><kbd>/</kbd></div>${ib('findnav','Search','搜索导航','os-compact-search os-icon')}<nav class="os-tree"></nav>
- <div class="os-rail-foot"><span class="os-indicator"></span><span>本地实测数据</span>${ib('help','CircleHelp','使用说明','os-icon push')}</div>`
+ <div class="os-rail-foot"><span class="os-indicator"></span><span>${pilot?'官网实测数据':'本地实测数据'}</span>${ib('help','CircleHelp','使用说明','os-icon push')}</div>`
  folded.delete(g);tree()
- $('#top').innerHTML=`${ib('menu','Menu','打开导航','os-icon os-menu')}<div class="os-crumb"><span>GTM 中台</span>${icon('ChevronRight',14)}<span>${groups[g][0]}</span>${icon('ChevronRight',14)}<strong>${title}</strong></div><div class="os-tools"><button class="topscope flex" data-act="switch">${icon('Globe',15)}<span>${siteName()}</span>${icon('ChevronDown',13)}</button>${ib('search','Search','全局搜索')}${ib('help','CircleHelp','使用说明','os-icon desktop')}<button class="os-account" data-act="account"><span class="os-avatar">本</span><span class="os-identity"><strong>本机</strong><small>中台管理员</small></span></button></div>`
+ $('#top').innerHTML=`${ib('menu','Menu','打开导航','os-icon os-menu')}<div class="os-crumb"><span>GTM 中台</span>${icon('ChevronRight',14)}<span>${groups[g][0]}</span>${icon('ChevronRight',14)}<strong>${title}</strong></div><div class="os-tools"><button class="topscope flex" data-act="switch">${icon('Globe',15)}<span>${siteName()}</span>${icon('ChevronDown',13)}</button>${ib('search','Search','全局搜索')}${ib('help','CircleHelp','使用说明','os-icon desktop')}<button class="os-account" data-act="account"><span class="os-avatar">${pilot?"运":"本"}</span><span class="os-identity"><strong>${pilot?"运营":"本机"}</strong><small>中台管理员</small></span></button></div>`
 }
 function pagehead(){
  let detail=['profile','report'].includes(st.page),sitesPage=st.page==='sites'
@@ -39,7 +39,7 @@ const select=(key,placeholder,choices,val=st.f[key])=>`<select aria-label="${pla
 const field=(k,lab,choices,v)=>`<label>${lab}${select(k,'',choices,v)}</label>`
 const domainCell=v=>scope==='all'?`<small>${esc(domain(v.site))}</small>`:''
 const userName=v=>v.phone||v.org||v.uid
-const who=v=>`<span class="uid"><span class="avatar av${v.r}">${icon(['UserRound','UserRoundCheck','Building2','BadgeCheck'][v.r],15)}</span><span>${userName(v)}${v.r?'<small>'+v.uid+'</small>':''}</span></span>`
+const who=v=>`<span class="uid"><span class="avatar av${v.r}">${icon(['UserRound','UserRoundCheck','Building2','BadgeCheck','Building2'][v.r],15)}</span><span>${userName(v)}${v.r?'<small>'+v.uid+'</small>':''}</span></span>`
 const link=(a,t)=>btn(a,t,'link'),more=(a,t='查看全部')=>btn(a,t+icon('ChevronRight',14),'link')
 const rank=i=>`<span class="rank ${i<3?'top':''}">${pp(i+1)}</span>`
 function popup(title,body,foot='',cl='drawer'){

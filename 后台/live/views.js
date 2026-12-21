@@ -1,5 +1,5 @@
 const numbers=a=>[sum(a,v=>v.pv),uniq(a.map(v=>v.visitor)).length,a.length,sum(a,v=>v.logins)]
-const palette=['#215ee8','#0aaa99','#8560e7','#ee962a']
+const palette=['#215ee8','#0aaa99','#8560e7','#ee962a','#a85b27']
 const dot=c=>`<i class="dot" style="background:${c}"></i>`
 const pathOf=a=>a.map(([x,y],i)=>{if(!i)return 'M'+x+' '+y;let [px,py]=a[i-1],m=(x+px)/2;return ` C${m} ${py} ${m} ${y} ${x} ${y}`}).join('')
 function lineSvg(a,c,id,bottom,width=2.5){
@@ -45,7 +45,7 @@ function overview(){
  let chart=card('访问趋势',`<div class="legend">${trendLabels().map((s,i)=>btn('legend:'+i,dot(palette[i])+s,hiddenLines.has(i)?'off':'')).join('')}</div><div class="graph"></div>`,seg('trend',['浏览量','访问次数'],st.trend))
  const visitors=group(rows,v=>v.visitor).map(([,a])=>a[0]);let donutCard=card('访客身份分布',donut('访客数 UV',roles,roles.map((_,i)=>visitors.filter(v=>v.r===i).length),roles.map((_,i)=>'filter:r:'+i+':visits'),icon('UserRoundCheck',16)+'当前非游客占比 <b>'+pct(visitors.filter(v=>v.r).length,n[1])+'</b><span class="push">'+more('go:users','用户列表')+'</span>'))
  exp=[['站点','时间','浏览量 PV','访客数 UV','访问次数','成功登录'],...buckets.map(b=>[domain(scope),date(b.t)+' '+clock(b.t),...b.n])]
- return k+columns(chart,donutCard)+comparison()+card('最近访问',table('visits',rows.slice(0,5),true),more('go:visits','全部日志'),'list pad')+columns(card('最近关注内容',bars(rows,v=>v.p,'visits')),card('访问来源',bars(rows,v=>v.ch,'visits','ch')),true)
+ return k+(pilot?pilotSummary():'')+columns(chart,donutCard)+comparison()+card('最近访问',table('visits',rows.slice(0,5),true),more('go:visits','全部日志'),'list pad')+columns(card('最近关注内容',bars(rows,v=>v.p,'visits')),card('访问来源',bars(rows,v=>v.ch,'visits','ch')),true)
 }
 function bars(a,f,to,key='p'){
  let groups=group(a,f).sort((a,b)=>b[1].length-a[1].length).slice(0,6)
@@ -53,7 +53,7 @@ function bars(a,f,to,key='p'){
 }
 function pipeline(){
  let pending=leads.filter(l=>!l.status),hot=leads.filter(l=>!l.level),won=leads.filter(l=>l.status===2)
- let k=kpis([['活跃线索','BriefcaseBusiness',leads.length,'条','go:leads',0,null,'按账户和产品去重'],['高意向','Target','—','','rules',0,null,'正式申请未接入'],['待跟进','Clock3',pending.length,'条','filter:status:0:leads',0,null,'其中高意向 '+pending.filter(l=>!l.level).length+' 条'],['已转化','BadgeCheck',won.length,'条','filter:status:2:leads',0,null,'转化率 '+pct(won.length,leads.length)]])
+ let k=kpis([['活跃线索','BriefcaseBusiness',leads.length,'条','go:leads',0,null,pilot?'按核验会话和产品去重':'按账户和产品去重'],(pilot?['高意向','Target',hot.length,'条','filter:level:0:leads',0,null,'已确认受理']:['高意向','Target','—','','rules',0,null,'正式申请未接入']),['待跟进','Clock3',pending.length,'条','filter:status:0:leads',0,null,'其中高意向 '+pending.filter(l=>!l.level).length+' 条'],['已转化','BadgeCheck',won.length,'条','filter:status:2:leads',0,null,'转化率 '+pct(won.length,leads.length)]])
  exp=exportRows('leads',leads)
  if(!leads.length)return k+card('线索分析',empty('暂未产生符合条件的线索。请使用个人用户或伙伴登录后阅读产品资料。',openSite))
  return k+columns(card('意向产品排行',bars(leads,l=>l.p,'leads')),card('线索跟进状态',donut('线索总数',statuses,statuses.map((_,i)=>leads.filter(l=>l.status===i).length),statuses.map((_,i)=>'filter:status:'+i+':leads'),icon('Info',16)+'仅统计个人用户和生态伙伴')),true)+comparison()+card('优先跟进',table('leads',pending.slice(0,6),true),more('go:leads'),'list')
