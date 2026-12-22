@@ -1,19 +1,11 @@
-// The deployed viewer is opt-in. The original offline and local entry points still work.
+// Only the production dashboard uses the official analytics API.
 const pilot = ['/gtm/live/','/gtm/live/index.html'].includes(location.pathname)
 const collector = '/gtm/live/api/'
 let mineOnly = false
 let currentBrowser = ''
-let pilotQa = false
 let liveEnvironment=''
 let fullSite=false
-const scopeName=()=>liveEnvironment==='review'?'全站验收':pilotQa?'隔离验收':fullSite?'全站正式数据':'正式数据 · 客服小浣熊'
-async function switchReview(){
-  try{
-    const r=await operatorRequest('review',{enabled:liveEnvironment!=='review'})
-    if (r.ok) location.href='/gtm/live/?view='+Date.now()+'#events'
-    else toast('切换失败，请稍后重试')
-  }catch{ toast('无法连接中台，请稍后重试') }
-}
+const scopeName=()=>!liveEnvironment?'正在同步正式数据':fullSite?'全站正式数据':'正式数据 · 客服小浣熊'
 
 function browserId() {
   const prefix = '__Host-kefu-id='
@@ -27,13 +19,10 @@ async function operatorRequest(action, data) {
 }
 function pilotTools() {
   const scopeLabel = mineOnly ? '只看本机' : '全部访客'
-  const review=liveEnvironment==='review'
-  const action=liveEnvironment&&liveEnvironment!=='qa'?btn('review',review?'返回正式数据':'全站验收',review?'btn sm':'btn primary sm'):''
-  const note=review?'<div class="review-callout">当前浏览器已开启全站验收。请重新打开官网进行测试。验收记录独立保存，提交真实预约仍会发送至业务系统。</div>':''
   return `<div class="pilot-strip"><div><strong>${scopeName()}</strong>
     <span>${scopeLabel}</span></div>
     <div class="flex">${btn('scopePilot', mineOnly ? '看全部访客' : '只看本机', 'btn sm')}
-    ${action}${openSite}</div></div>${note}`
+    ${openSite}</div></div>`
 }
 const assetTitles = {ui:'一页图',pdf:'PDF',files:'视频',demo:'Demo'}
 const pilotLabels = {
@@ -87,7 +76,7 @@ function describePilot(x) {
     x.total && x.unit ? '共 ' + x.total + ' 页' : '',
     x.unit && !x.total ? '请求第 ' + x.unit + ' 页' : '',
     x.method === 'keyboard' ? '键盘' : x.method === 'touch' ? '触屏' : '',
-    x.name === 'page_view' ? ({internal:'站内进入',external:'外部链接',direct:'直接访问'}[x.source] || '') : '',
+    x.name === 'page_view' ? ({internal:'站内跳转',external:'外部引荐',direct:'来源未识别'}[x.source] || '') : '',
     x.name === 'video_progress' ? (x.start/1000).toFixed(1) + '–' + (x.end/1000).toFixed(1) + ' 秒' : '',
     x.source === 'organic' ? '自然到达' : x.source === 'trial' ? '申请试用入口' : '',
     state[x.result] || ''

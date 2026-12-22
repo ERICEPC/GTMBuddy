@@ -29,7 +29,7 @@ function render(reset=false){
  exp=[];visible=[]
  if(showMaterialsPanel(main,content,k==='nx-materials'))return
  if(k==='sites')html=siteList()
- else if(pilot&&k==='users')html=memberList()
+ else if(pilot&&['users','accounts'].includes(k))html=memberList()
  else if(pilot&&k==='profile'){
    obj=users.find(v=>v.id===st.id)
    html=obj?profile(obj):directoryOnline===null?empty('正在同步账号…'):empty('当前范围内未找到账号',link('go:users','返回用户列表'))
@@ -43,7 +43,7 @@ function render(reset=false){
  else html=listPage()
  content.innerHTML=pagehead()+(pilot?pilotTools():'')+html
  if($('#results'))renderTable()
- if(!rows.length&&!(pilot&&k==='users')&&$('[data-act=csv]'))$('[data-act=csv]').disabled=true
+ if(!rows.length&&!(pilot&&['users','accounts'].includes(k))&&$('[data-act=csv]'))$('[data-act=csv]').disabled=true
  draw();syncStatus();if(reset)content.animate([{opacity:.65},{opacity:1}],{duration:150})
 }
 function filter(key,value){if(['p','asset'].includes(key))delete st.f.version;if(value==='')delete st.f[key];else st.f[key]=value;st.num=1;render();remember()}
@@ -78,7 +78,6 @@ function act(key){
  case 'acceptedForms':navigate('events',{type:keys.indexOf('form_result'),result:'accepted'});break
  case 'flowEvents':navigate('events',{flow:x});break
  case 'materialEvents':navigate('events',{p:nameOf(x),asset:y,version:z});break
- case 'review':switchReview();break
  case 'roster':st.roster=+x;st.num=1;st.f={};render();remember();break
  case 'scopePilot':
    mineOnly=!mineOnly
@@ -114,7 +113,7 @@ function act(key){
  case 'rules':dialog('意向判定规则',rulesText);break
  case 'account':navigate('sites');break
  case 'help':
-   if(pilot)return dialog('官网采集说明','<p>点击「全站验收」，重新打开官网后操作，回到本页选择「只看本机」。点击访问编号查看轨迹，弹窗打开时暂停重绘。</p><p>阅读须实际显示满 2 秒。视频记录实播区间，拖动跨度不计。权限弹窗和成功交付分别统计。申请以服务端受理为准。</p><p>同一浏览器连续 30 分钟无活动后重新编号。企业账号按已核验身份关联，官网个人注册账号可跨浏览器登录，旧版演示账号限原浏览器。持有中台链接的人都可以查看、导出数据和更新线索。请勿在备注中填写个人联系方式。</p>')
+   if(pilot)return dialog('官网采集说明','<p>运营数据只统计官网正式访问。打开官网后，回到本页选择「只看本机」可核对操作。点击访问编号查看轨迹，弹窗打开时暂停重绘。</p><p>阅读须实际显示满 2 秒。视频记录实播区间，拖动跨度不计。权限弹窗和成功交付分别统计。申请以服务端受理为准。</p><p>同一浏览器连续 30 分钟无活动后重新编号。企业账号按已核验身份关联，未识别来源可能包括直接打开、书签和未传递引荐信息的外部访问。持有中台链接的人都可以查看、导出数据和更新线索。请勿在备注中填写个人联系方式。</p>')
    dialog('本地采集说明','<p>打开 18553 官网，点击产品、翻页或登录，再到行为日志查看时间和身份。每 2 秒读取新增记录。查看抽屉时暂停重绘，关闭后恢复。</p><h3>统计范围</h3><p>同一浏览器 30 分钟内共用一个访问编号。访客按浏览器去重，访问轨迹保留每个动作发生时的身份。企业账号暂按本次会话编号展示。主表不列曝光和计时心跳。表单为禁提交预览，演示框架加载仅代表框架已返回。</p><h3>测试数据</h3><p>数据保存在本机，禁止使用真实客户资料。跟进编辑仅保存在中台浏览器。中台测试页仅供本机使用。</p>');break
  }
 }

@@ -21,7 +21,10 @@ test('accounts with no traffic remain visible, activity joins by account and dev
  assert.equal(ui.mergeMembers(visits,registrations,true).length,2)
  assert.equal(ui.mergeMembers([],registrations,true).length,0)
 })
-test('browser hint reads only the last digits from old local account keys',()=>{
- ui.localStorage={length:2,key:i=>i?'afd_preview_user_v1:member:13900001111':'unrelated',getItem:()=>assert.fail('credential read')}
- assert.deepEqual(Array.from(ui.localDemoTails()),['1111'])
+test('only registered personal accounts have a confirmed website password status',()=>{
+ const registered={r:1,kind:'registered'},employee={r:3},legacy={r:1,kind:'legacy'}
+ assert.equal(ui.passwordStatus(registered),'已设置')
+ assert.equal(ui.passwordStatus(employee),'由 Agent OS 管理')
+ assert.equal(ui.passwordStatus(legacy),'—')
+ assert.deepEqual(ui.accountRows([registered,employee,legacy,{r:0}]),[registered,employee])
 })

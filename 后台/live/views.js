@@ -56,7 +56,7 @@ function overview(){
  let chart=card('访问趋势',`<div class="legend">${trendLabels().map((s,i)=>btn('legend:'+i,dot(palette[i])+s,hiddenLines.has(i)?'off':'')).join('')}</div><div class="graph"></div>`,seg('trend',['浏览量','访问次数'],st.trend))
  const visitors=group(rows,v=>v.visitor).map(([,a])=>a[0]);let donutCard=card('访客身份分布',donut('访客数 UV',roles,roles.map((_,i)=>visitors.filter(v=>v.r===i).length),roles.map((_,i)=>'filter:r:'+i+':visits'),icon('UserRoundCheck',16)+'当前非游客占比 <b>'+pct(visitors.filter(v=>v.r).length,n[1])+'</b><span class="push">'+more('go:users','用户列表')+'</span>'))
  exp=[['站点','时间','浏览量 PV','访客数 UV','访问次数','成功登录'],...buckets.map(b=>[domain(scope),date(b.t)+' '+clock(b.t),...b.n])]
- return k+(pilot?pilotSummary():'')+columns(chart,donutCard)+comparison()+card('最近访问',table('visits',rows.slice(0,5),true),more('go:visits','全部日志'),'list pad')+columns(card('最近关注内容',bars(pilot?rows.flatMap(v=>v.products.map(p=>({...v,p}))):rows,v=>v.p,'visits')),card('访问来源',bars(rows,v=>v.ch,'visits','ch')),true)
+ return k+(pilot?pilotSummary():'')+columns(chart,donutCard)+comparison()+card('最近访问',table('visits',rows.slice(0,5),true),more('go:visits','全部日志'),'list pad')+card('最近关注内容',bars(pilot?rows.flatMap(v=>v.products.map(p=>({...v,p}))):rows,v=>v.p,'visits'))
 }
 function bars(a,f,to,key='p'){
  let groups=group(a,f).sort((a,b)=>b[1].length-a[1].length).slice(0,6)

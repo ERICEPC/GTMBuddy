@@ -14,13 +14,10 @@
 .media-notes b,.media-notes small{display:block;font-size:13px}
 .media-notes small{color:#536781}
 #assignee{display:block;width:100%;padding:10px 12px;border-radius:8px;border:1px solid #d9e1ee;font:inherit;margin:6px 0 12px}
-.review-callout{margin:-8px 0 16px;background:#eff6ff;border:1px solid #cfe2ff;color:#285397;padding:10px 14px;border-radius:9px;line-height:1.6;font-size:13px}
 
 .roster-info{padding:0 22px 12px}
 .roster-info .metricline{padding:0 0 10px;margin:0;gap:28px;flex-wrap:wrap}
 .roster-caption,.roster-local{font-size:13px;line-height:1.7;margin:0;color:#526480}
-.roster-local{margin-top:8px;padding:9px 12px;background:#f0f6ff;border-radius:8px}
-.roster-local a{color:#215ee8;margin-left:8px}
 .roster .ch{flex-wrap:wrap;gap:8px}
 .roster .tablebox{overflow-x:auto}
 .roster .uid small{white-space:nowrap}

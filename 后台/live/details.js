@@ -4,13 +4,13 @@ function timeline(a,highlight,full=false){
 const person=v=>`<div class="person flex"><span class="avatar av${v.r}">${icon(v.r===2?'Building2':'UserRound',24)}</span><div><h2>${userName(v)}　${role(v.r)}</h2><p class="sublines">${v.uid}　·　${esc(domain(v.site))}</p></div></div>`
 function visit(id,at){
  let v=rows.find(x=>x.id===id);if(!v)return
- popup('访问详情 · '+v.id,person(v)+summary([['访问时间',stamp(v.t)],['停留时长',dur(v.end-v.t)],['登录时间',v.login?stamp(v.login):v.r?'沿用登录态':'—'],['来源 / 设备',v.ch+' · '+v.device],['涉及内容',v.products.join('、')||v.p],['页面浏览',v.pv+' 次']])+(pilot?visitMetrics(v):'')+ch('访问轨迹',link('filter:sid:'+id+':events','查看全部行为'))+timeline(v.ev,at),btn('close','关闭')+(v.r?btn('profile:'+v.uid,'用户画像'):'')+(v.lid?btn('report:'+v.lid,'线索分析','btn primary','ArrowUpRight'):''))
+ popup('访问详情 · '+v.id,person(v)+summary([['访问时间',stamp(v.t)],['停留时长',dur(v.end-v.t)],['登录时间',v.login?stamp(v.login):v.r?'沿用登录态':'—'],['进入方式 / 设备',v.ch+' · '+v.device],['涉及内容',v.products.join('、')||v.p],['页面浏览',v.pv+' 次']])+(pilot?visitMetrics(v):'')+ch('访问轨迹',link('filter:sid:'+id+':events','查看全部行为'))+timeline(v.ev,at),btn('close','关闭')+(v.r?btn('profile:'+v.uid,'用户画像'):'')+(v.lid?btn('report:'+v.lid,'线索分析','btn primary','ArrowUpRight'):''))
  if(at)$('.focusEvent')?.scrollIntoView({block:'center'})
 }
 function profile(v){
  let linked=leads.filter(x=>x.uid===v.uid),a=v.a,ev=a.flatMap(x=>x.ev),login=a.find(x=>x.login)
  if(pilot){
-  const account=summary([['账号来源',accountSource(v)],['注册时间',displayTime(v.registered)],
+  const account=summary([['账号来源',accountSource(v)],['密码状态',passwordStatus(v)],['注册时间',displayTime(v.registered)],
    ['最近成功登录',displayTime(v.lastLogin)],['本期访问',v.n+' 次'],['本期点击',ev.filter(x=>x.type===3).length+' 次'],
    ['本期鼠标悬停',dur(Math.round(sum(ev,x=>x.type===2?x.sec:0)))]])
   return card('账户信息',person(v)+account,v.n?link('filter:uid:'+v.uid+':events','查看用户行为'):'','pad')+

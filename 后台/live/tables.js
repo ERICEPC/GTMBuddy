@@ -3,9 +3,11 @@ function matches(v){
  return (f.r==null||v.r==f.r)&&(!f.s||v.site===f.s)&&(!f.login||v.login)&&(!f.uid||v.uid===f.uid||v.ev?.some(e=>e.v.uid===f.uid))&&(!f.sid||v.id===f.sid)&&(!f.p||v.p===f.p||v.ev?.some(e=>e.v.p===f.p)||v.a?.some(t=>t.products.includes(f.p)))&&(!f.ch||v.ch===f.ch)&&(f.hour==null||Math.floor((v.t%day)/7200)*2==f.hour)&&(f.level==null||v.level==f.level)&&(f.status==null||v.status==f.status)&&(f.owner==null||v.owner==f.owner)
 }
 const eventPage=e=>e.page
-const headers={visits:['访问编号','用户','身份','访问时间','登录时间','内容 / 产品','访问来源','停留时长','操作'],users:['用户','身份','所属单位','最近访问','访问次数','兴趣产品','操作'],events:['行为时间','用户','身份','页面 / 产品','行为','埋点名称','时长','操作'],points:['埋点名称','点击次数','点击人数','悬停次数','累计悬停','平均悬停','曝光人数','点击率','操作'],leads:['线索编号','用户','内容 / 产品','兴趣程度','最近行为','跟进状态','负责人','操作']}
+const headers={visits:['访问编号','用户','身份','访问时间','登录时间','内容 / 产品','进入方式','停留时长','操作'],users:['用户','身份','所属单位','最近访问','访问次数','兴趣产品','操作'],events:['行为时间','用户','身份','页面 / 产品','行为','埋点名称','时长','操作'],points:['埋点名称','点击次数','点击人数','悬停次数','累计悬停','平均悬停','曝光人数','点击率','操作'],leads:['线索编号','用户','内容 / 产品','兴趣程度','最近行为','跟进状态','负责人','操作']}
 const sortKeys={visits:{3:'t',7:'len'},users:{3:'t',4:'n'},events:{0:'t',6:'sec'},points:{1:'c',2:'uv',3:'h',4:'sec',5:'avg',6:'seen'},leads:{3:'level',4:'t'}}
 if(pilot){
+ headers.accounts=['用户编号','身份','手机尾号','密码状态','注册时间','最近登录','操作']
+ sortKeys.accounts={4:'registered',5:'lastLogin'}
  headers.users=['用户','身份','账号来源','注册时间','最近登录','本期访问','兴趣产品','操作']
  sortKeys.users={3:'registered',4:'lastLogin',5:'n'}
 }
@@ -14,6 +16,7 @@ const latest=v=>stamp(v.t)
 function cells(k,v,i){
  const id=`<b class="blue">${v.id}</b>${domainCell(v)}`
  if(k==='visits')return [id,who(v),role(v.r),latest(v),v.login?clock(v.login):'—',pilot?(v.products.join('、')||v.p):v.p,v.ch,dur(v.end-v.t),'查看轨迹']
+ if(k==='accounts')return [id,role(v.r),v.phone||'—',badge(passwordStatus(v),v.kind==='registered'?'green':'blue'),displayTime(v.registered),displayTime(v.lastLogin),'用户画像']
  if(pilot&&k==='users')return [who(v),role(v.r),accountSource(v),displayTime(v.registered),displayTime(v.lastLogin),
    v.n+' 次',uniq(v.a.flatMap(a=>a.products)).join('、')||'—','用户画像']
  if(k==='users')return [who(v)+domainCell(v),role(v.r),v.org||'—',latest(v),v.n,uniq(v.a.map(a=>a.p)).join('、'),'用户画像']
@@ -30,18 +33,18 @@ function exportRows(k,a){
  return [['站点',...headers[k].slice(0,-1)],...a.map(v=>[k==='points'?domain(st.f.s||scope):domain((v.v||v).site),...cells(k,v,0).slice(0,-1).map((val,i)=>{if(!i&&k==='points')return v.target;box.innerHTML=String(val).replaceAll('<small>',' <small>');for(let node of box.querySelectorAll('small'))if(node.textContent===domain((v.v||v).site))node.remove();return box.textContent.trim()})])]
 }
 function table(k,a,short=false,start=0){
- if(pilot&&k==='users'&&!a.length)return memberEmpty()
+ if(pilot&&['accounts','users'].includes(k)&&!a.length)return memberEmpty()
  if(!a.length)return empty(short?'暂无记录':'当前范围暂无记录',short?'':link('reset','清空筛选条件'))
  const skip=short&&k==='visits'?[4]:[]
  const th=headers[k].map((n,i)=>{let key=sortKeys[k][i];return skip.includes(i)?'':`<th>${!short&&key?btn('sort:'+key,n+icon(st.sort===key?st.dir===1?'ChevronUp':'ChevronDown':'ArrowUpDown',13),'sort'):n}</th>`}).join('')
  return `<div class="tablebox"><table><thead><tr>${th}</tr></thead><tbody>${a.map((v,i)=>{
- let act=k==='points'?'filter:'+(st.metric?'webpage':'target')+':'+v.target+':events':k==='events'?'visit:'+v.v.id+':'+v.raw.id:k==='users'?'profile:'+v.uid:k==='leads'?'report:'+v.id:'visit:'+v.id
+ let act=k==='points'?'filter:'+(st.metric?'webpage':'target')+':'+v.target+':events':k==='events'?'visit:'+v.v.id+':'+v.raw.id:['users','accounts'].includes(k)?'profile:'+v.uid:k==='leads'?'report:'+v.id:'visit:'+v.id
  return `<tr tabindex="0" data-act="${esc(act)}">${cells(k,v,i+start).map((x,n)=>skip.includes(n)?'':`<td>${n===headers[k].length-1?'<span class="last">'+x+icon('ChevronRight',13)+'</span>':x}</td>`).join('')}</tr>`
  }).join('')}</tbody></table></div>`
 }
 function renderTable(){
  let k=st.page,f=st.f,q=(f.q||'').trim().toLowerCase()
- let list={visits:rows,users,events,points,leads}[k]
+ let list=k==='accounts'?accountRows(users):{visits:rows,users,events,points,leads}[k]
  if(pilot&&k==='users'){
    if(st.roster===1)list=list.filter(v=>v.kind==='registered')
    if(st.roster===2)list=list.filter(v=>v.n>0)
@@ -65,7 +68,7 @@ function renderTable(){
  let v=x.v||x
  return (!f.version||String(x.raw?.version)===f.version)&&(!f.asset||x.raw?.tab===f.asset)&&(!f.result||x.raw?.result===f.result)&&(!f.flow||x.raw?.journey===f.flow)&&matches(v)&&(f.type==null||f.type==x.type)&&(!f.webpage||eventPage(x)===f.webpage)&&(!f.target||x.target===f.target)&&(!q||[v.id,v.uid,v.p,v.phone,v.org,domain(v.site),x.target,x.detail,x.page,roles[v.r],x.type!=null?types[x.type]:''].join(' ').toLowerCase().includes(q))
  })
- if(pilot&&k==='users'&&$('[data-act=csv]'))$('[data-act=csv]').disabled=!visible.length
+ if(pilot&&['users','accounts'].includes(k)&&$('[data-act=csv]'))$('[data-act=csv]').disabled=!visible.length
  if(st.sort){let val=x=>st.sort==='len'?x.end-x.t:(x[st.sort]??0);visible.sort((a,b)=>st.dir*(val(a)-val(b)))}
  let n=visible.length,max=Math.max(1,Math.ceil(n/limit));st.num=Math.min(max,Math.max(1,st.num))
  let start=(st.num-1)*limit,idx=uniq([1,st.num-1,st.num,st.num+1,max].filter(i=>i>0&&i<=max))

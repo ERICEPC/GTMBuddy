@@ -23,7 +23,7 @@ def read(port, path):
         c.close()
 
 if not read(18553, '/api/analytics/local?after=999999999'):
-    print('官网采集接口尚未就绪。请启动本地测试官网，或直接打开「后台/demo.html」查看模拟数据。')
+    print('官网采集接口尚未就绪。请启动本地测试官网，或打开 https://allfde.com/gtm/live/ 查看正式数据。')
     if check:
         sys.exit(1)
 try:

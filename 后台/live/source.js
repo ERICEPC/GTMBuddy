@@ -44,7 +44,7 @@ function toEvent(x){
  const result={ok:'服务端成功',partial:'部分传输',failed:'未完成',denied:'无权限'}[x.result]
  let detail=[x.unit?'第 '+x.unit+(x.total?' / '+x.total:'')+' 页':'',x.name==='video_progress'?Math.floor(x.start/1000)+'–'+Math.floor(x.end/1000)+' 秒':'',x.count!=null?x.count+' 个结果':'',result,x.name==='demo_frame'?'未核验内部操作':'',x.name==='form_view'?'本地禁用提交':''].filter(Boolean).join(' · ')
  if(pilot)({target,detail}=describePilot(x))
- const v={site:'main',id,uid,r,phone:x.phone||'',org:'',p,visitor:x.visitor,ch:'直接访问',device:x.device==='mobile'?'移动端':'桌面端'}
+ const v={site:'main',id,uid,r,phone:x.phone||'',org:'',p,visitor:x.visitor,ch:'来源未识别',device:x.device==='mobile'?'移动端':'桌面端'}
  return {v,t:x.at/1000+28800,type:keys.indexOf(x.name),target,sec:x.ms?Math.round(x.ms/100)/10:0,detail,page,raw:x}
 }
 const visitStarts=new Map()
@@ -61,7 +61,7 @@ function visitRows(a){
    const ev=list.filter(shown),last=list.at(-1),t=list[0].t
    const products=uniq(ev.filter(e=>e.raw.obj&&!['element_hover','element_impression','case_slide'].includes(e.raw.name)).map(e=>e.v.p))
    const login=ev.filter(e=>e.type===1).at(-1)?.t
-   return {...last.v,startAt:visitStarts.get(id)??t,ch:({external:'外部链接',internal:'站内进入'}[ev.find(e=>e.type===0)?.raw.source]||'直接访问'),ev,id,t,end:t+mergedSeconds(list),last:last.t,products,p:products.at(-1)||last.v.p,
+   return {...last.v,startAt:visitStarts.get(id)??t,ch:({external:'外部引荐',internal:'站内跳转'}[ev.find(e=>e.type===0)?.raw.source]||'来源未识别'),ev,id,t,end:t+mergedSeconds(list),last:last.t,products,p:products.at(-1)||last.v.p,
      login,pv:ev.filter(e=>e.type===0).length,logins:ev.filter(e=>e.type===1).length}
  }).sort((a,b)=>b.last-a.last)
 }
@@ -112,7 +112,7 @@ function siteList(){
    ['统计时区','北京时间'],['同步间隔','2 秒'],['事件保留','60 天']
  ])+'<p class="hint">接收、重复和拒收从全站版上线开始按环境累计。本机筛选匹配同一浏览器。旧版客服记录保留原身份。</p>')
  return card('allfde.com 本地测试',summary([['采集站点',domain()],['连接状态',online?'已连接':'等待连接'],['采集环境','本机 · 隔离存储'],['已加载事件',fmt(raw.length)],['统计时区','北京时间'],['同步方式','每 2 秒增量同步']])+`<div class="hint">当前仅连接本地官网，尚未接入生产站点。原模拟数据可在独立的演示版查看。</div>`,openSite)}
-function switcher(){if(pilot)return navigate('sites');dialog('站点与环境',btn('go:sites','本地测试 · '+domain(),'found selected','Globe')+'<a class="found" href="demo.html" target="_blank" rel="noopener">单独打开模拟版 ↗</a>')}
+function switcher(){if(pilot)return navigate('sites');dialog('站点与环境',btn('go:sites','本地测试 · '+domain(),'found selected','Globe'))}
 function syncStatus(){
  const status=$('#syncStatus')
  if(status){status.textContent=online===null?'正在连接':online?'实时 · '+clock(Date.now()/1000+28800):'连接中断 · 重试';status.style.color=online===false?'#b42318':'#168055'}
@@ -127,10 +127,8 @@ async function syncLive(){
    if(!r.ok)throw Error()
    const data=await r.json()
    if(pilot){
-     if(!['qa','review','production'].includes(data.env))throw Error()
-     if(liveEnvironment&&liveEnvironment!==data.env){location.reload();return}
+     if(data.env!=='production')throw Error()
      liveEnvironment=data.env
-     pilotQa=data.env==='qa'
      fullSite=data.allPages===true
      meters=data.metrics
      if(data.edits?.length){
