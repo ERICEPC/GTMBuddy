@@ -1,0 +1,27 @@
+const test=require('node:test')
+const assert=require('node:assert/strict')
+const vm=require('node:vm')
+const {readFileSync}=require('node:fs')
+const {join}=require('node:path')
+const ui=vm.createContext({})
+vm.runInContext(readFileSync(join(__dirname,'../后台/live/members.js'),'utf8'),ui)
+test('accounts with no traffic remain visible, activity joins by account and device filters apply',()=>{
+ const registrations=['U-1','U-2'].map(uid=>({uid,kind:'registered',phone:'尾号 1234',registeredAt:1000,lastLoginAt:2000}))
+ const records=ui.mergeMembers([],registrations,false)
+ assert.equal(records.length,2)
+ assert.equal(records[0].n,0)
+ assert.equal(records[0].registered,28801)
+ assert.equal(records[0].lastLogin,28802)
+ const visits=[{uid:'U-1',n:1,t:28803,a:[{login:28802}]},{uid:'U-3',n:1,t:28804,a:[],r:2}]
+ const all=ui.mergeMembers(visits,registrations,false)
+ assert.equal(all.length,3)
+ assert.equal(all.find(x=>x.uid==='U-1').n,1)
+ assert.equal(all.find(x=>x.uid==='U-1').kind,'registered')
+ assert.equal(all.find(x=>x.uid==='U-3').r,2)
+ assert.equal(ui.mergeMembers(visits,registrations,true).length,2)
+ assert.equal(ui.mergeMembers([],registrations,true).length,0)
+})
+test('browser hint reads only the last digits from old local account keys',()=>{
+ ui.localStorage={length:2,key:i=>i?'afd_preview_user_v1:member:13900001111':'unrelated',getItem:()=>assert.fail('credential read')}
+ assert.deepEqual(Array.from(ui.localDemoTails()),['1111'])
+})

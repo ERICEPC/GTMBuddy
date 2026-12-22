@@ -9,10 +9,18 @@ function visit(id,at){
 }
 function profile(v){
  let linked=leads.filter(x=>x.uid===v.uid),a=v.a,ev=a.flatMap(x=>x.ev),login=a.find(x=>x.login)
+ if(pilot){
+  const account=summary([['账号来源',accountSource(v)],['注册时间',displayTime(v.registered)],
+   ['最近成功登录',displayTime(v.lastLogin)],['本期访问',v.n+' 次'],['本期点击',ev.filter(x=>x.type===3).length+' 次'],
+   ['本期鼠标悬停',dur(Math.round(sum(ev,x=>x.type===2?x.sec:0)))]])
+  return card('账户信息',person(v)+account,v.n?link('filter:uid:'+v.uid+':events','查看用户行为'):'','pad')+
+   (linked.length?card('关联线索',table('leads',linked,true),'','list pad'):'')+
+   card('本期访问',a.length?table('visits',a.slice(0,10),true):empty('此账号在当前日期和环境下没有访问记录'),a.length?more('filter:uid:'+v.uid+':visits'):'','list')
+ }
  return card('账户信息',person(v)+summary([['手机号',v.phone||'—'],['所属单位',v.org||'—'],['最近成功登录',login?stamp(login.login):'本期沿用登录态'],['访问次数',v.n+' 次'],['点击次数',ev.filter(x=>x.type===3).length+' 次'],['累计鼠标悬停',dur(Math.round(sum(ev,x=>x.type===2?x.sec:0)))]]),link('filter:uid:'+v.uid+':events','查看用户行为'),'pad')+
  (linked.length?card('关联线索',table('leads',linked,true),'','list pad'):'')+card('最近访问',table('visits',a.slice(0,10),true),more('filter:uid:'+v.uid+':visits'),'list')
 }
-const rulesText=pilot?'<h3>高意向</h3><p>个人用户或生态伙伴的产品预约已由服务端受理。匿名申请在预约漏斗中核对。</p><h3>中意向</h3><p>同一账号跨日主动访问同一产品，且完成交付或同一资料覆盖至少 50%。</p><h3>低意向</h3><p>已识别个人或伙伴的主动浏览、有效阅读或播放。默认展示、内部员工、企业待核验身份不参与。个人演示账号限同一浏览器。</p>':'<h3>高意向</h3><p>本地预约禁用提交，不产生已确认的高意向申请。</p><h3>中意向</h3><p>至少两天访问同一产品，并有资料交付或同一材料观看、阅读覆盖至少 50%。</p><h3>低意向</h3><p>浏览过产品，尚未满足以上条件。</p><div class="hint">同一站点、账户和产品合并为一条线索。游客和内部员工不生成线索。意向随统计周期重新计算，跟进状态单独保存。</div>'
+const rulesText=pilot?'<h3>高意向</h3><p>个人用户或生态伙伴的产品预约已由服务端受理。匿名申请在预约漏斗中核对。</p><h3>中意向</h3><p>同一账号跨日主动访问同一产品，且完成交付或同一资料覆盖至少 50%。</p><h3>低意向</h3><p>已识别个人或伙伴的主动浏览、有效阅读或播放。默认展示、内部员工、企业待核验身份不参与。旧版演示账号限原浏览器，官网注册账号按账号编号合并。</p>':'<h3>高意向</h3><p>本地预约禁用提交，不产生已确认的高意向申请。</p><h3>中意向</h3><p>至少两天访问同一产品，并有资料交付或同一材料观看、阅读覆盖至少 50%。</p><h3>低意向</h3><p>浏览过产品，尚未满足以上条件。</p><div class="hint">同一站点、账户和产品合并为一条线索。游客和内部员工不生成线索。意向随统计周期重新计算，跟进状态单独保存。</div>'
 function report(v){
  let reason=['预约已受理，建议核对申请编号、时间和需求。','在多个日期访问并深入体验了产品，建议了解使用场景。','尚未提交试用申请，建议继续观察复访和体验情况。'][v.level]
  let strongest=pilot?v.evidence:v.ev.filter(e=>[4,5,6,7,8].includes(e.type)||e.raw.name==='form_result')

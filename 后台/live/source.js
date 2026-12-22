@@ -86,6 +86,7 @@ function aggregate(){
    const a=visitRows(list);return {...a[0],id,a,n:a.length,t:a[0].last}
  }).sort((a,b)=>b.t-a.t)
  if (pilot) {
+   if(memberPage())users=mergeMembers(users,directoryRows,mineOnly)
    leads=buildLeads(now)
    points=now.filter(e=>[2,3].includes(e.type)||e.raw.name==='element_impression')
    return
@@ -119,6 +120,7 @@ function syncStatus(){
 async function syncLive(){
  if(syncing)return
  syncing=true
+ const roster=memberPage()?syncDirectory():null
  try{
    if(pilot && currentBrowser!==browserId()){currentBrowser=browserId();changed=true}
    const r=await fetch(api+'?after='+cursor+(pilot?'&edits='+editCursor:''),{cache:'no-store',signal:AbortSignal.timeout(4500)})
@@ -150,7 +152,7 @@ async function syncLive(){
    const today=Math.floor(((data.now||Date.now())/1000+28800)/day)*day
    if(today!==base){base=today;changed=true}
  }catch{if(online!==false)changed=true;online=false}
- finally{syncing=false}
+ finally{await roster;syncing=false}
  if(changed&&!modal.open&&!main.inert&&!document.activeElement.closest('input,textarea,select')){
    changed=false;aggregate();render()
  }
