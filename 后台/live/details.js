@@ -22,7 +22,7 @@ function report(v){
 }
 function follow(){
  let v=leads.find(x=>x.id===st.id)
- popup('更新跟进 · '+v.id,`<p class="pad">${v.p}　·　${v.uid}</p>${field('newStatus','跟进状态',statuses,v.status)}${field('newOwner','负责人',owners,v.owner)}${pilot?'<label>负责人姓名或代号<input id="assignee" maxlength="32" value="'+esc(v.assignee||'')+'"></label>':''}<label>跟进备注<textarea id="note" maxlength="500" rows="5" placeholder="记录客户需求、沟通情况和下一步安排"></textarea></label><p>${pilot?'授权运营人员可见，请勿输入敏感信息。':'仅保存在本浏览器，请勿输入真实客户信息。'}</p><p class="error"></p>`,btn('close','取消')+btn('saveFollow','保存跟进','btn primary','Check'))
+ popup('更新跟进 · '+v.id,`<p class="pad">${v.p}　·　${v.uid}</p>${field('newStatus','跟进状态',statuses,v.status)}${field('newOwner','负责人',owners,v.owner)}${pilot?'<label>负责人代号<input id="assignee" maxlength="32" value="'+esc(v.assignee||'')+'"></label>':''}<label>跟进备注<textarea id="note" maxlength="500" rows="5" placeholder="记录客户需求、沟通情况和下一步安排"></textarea></label><p>${pilot?'持有链接的人都可以查看和修改线索，请勿填写联系方式或其他敏感信息。':'仅保存在本浏览器，请勿输入真实客户信息。'}</p><p class="error"></p>`,btn('close','取消')+btn('saveFollow','保存跟进','btn primary','Check'))
 }
 function saveFollow(){
  if(pilot)return shareFollow()

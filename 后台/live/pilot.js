@@ -11,64 +11,19 @@ async function switchReview(){
   try{
     const r=await operatorRequest('review',{enabled:liveEnvironment!=='review'})
     if (r.ok) location.href='/gtm/live/?view='+Date.now()+'#events'
-    else if (r.status===401) signIn()
-    else toast('切换失败，请重新登录')
+    else toast('切换失败，请稍后重试')
   }catch{ toast('无法连接中台，请稍后重试') }
 }
 
 function browserId() {
   const prefix = '__Host-kefu-id='
-  return document.cookie.split('; ').find(k => k.startsWith(prefix))?.slice(prefix.length) || ''
+  return document.cookie.split('; ').find(k => k.startsWith(prefix))?.slice(prefix.length,prefix.length+12) || ''
 }
 async function operatorRequest(action, data) {
   return fetch(collector + action, {
     method: 'POST', headers: {'Content-Type':'application/json'},
     body: JSON.stringify(data), cache: 'no-store'
   })
-}
-function signIn() {
-  if (document.querySelector('#pilot-login')) return
-  raw = []
-  liveEnvironment=''
-  cursor = editCursor = 0
-  updates = {}
-  meters = null
-  aggregate()
-  modal.close()
-  content.replaceChildren()
-  const screen = document.createElement('div')
-  screen.id = 'pilot-login'
-  screen.innerHTML = `<form>
-    <img src="${mascot}" alt="" width="60" height="60">
-    <h1>登录 GTM 中台</h1>
-    <p>allfde.com · 官网运营</p>
-    <label for="operator-password">运营访问码</label>
-    <input type="password" required maxlength="128" id="operator-password" autocomplete="current-password" placeholder="请输入访问码">
-    <button class="btn primary" type="submit">进入中台</button>
-    <div role="alert"></div>
-  </form>`
-  document.body.append(screen)
-  const form = screen.querySelector('form')
-  const input = form.querySelector('input')
-  input.focus()
-  form.onsubmit = async event => {
-    event.preventDefault()
-    const button = form.querySelector('button')
-    const message = form.querySelector('[role=alert]')
-    button.disabled = true
-    try {
-      const response = await operatorRequest('login', {password: input.value.trim()})
-      if (!response.ok) {
-        message.textContent = response.status === 429 ? '请稍后再试' : '访问码无效或服务暂不可用'
-        input.select()
-        return
-      }
-      screen.remove()
-      changed = true
-      await syncLive()
-    } catch { message.textContent = '网络连接失败，请重试' }
-    finally { button.disabled = false }
-  }
 }
 function pilotTools() {
   const scopeLabel = mineOnly ? '只看本机' : '全部访客'
@@ -78,7 +33,7 @@ function pilotTools() {
   return `<div class="pilot-strip"><div><strong>${scopeName()}</strong>
     <span>${scopeLabel}</span></div>
     <div class="flex">${btn('scopePilot', mineOnly ? '看全部访客' : '只看本机', 'btn sm')}
-    ${action}${openSite}${btn('exitPilot','退出中台','link')}</div></div>${note}`
+    ${action}${openSite}</div></div>${note}`
 }
 const assetTitles = {ui:'一页图',pdf:'PDF',files:'视频',demo:'Demo'}
 const pilotLabels = {

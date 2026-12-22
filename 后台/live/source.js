@@ -117,12 +117,11 @@ function syncStatus(){
  if(status){status.textContent=online===null?'正在连接':online?'实时 · '+clock(Date.now()/1000+28800):'连接中断 · 重试';status.style.color=online===false?'#b42318':'#168055'}
 }
 async function syncLive(){
- if(syncing || (pilot && $('#pilot-login')))return
+ if(syncing)return
  syncing=true
  try{
    if(pilot && currentBrowser!==browserId()){currentBrowser=browserId();changed=true}
    const r=await fetch(api+'?after='+cursor+(pilot?'&edits='+editCursor:''),{cache:'no-store',signal:AbortSignal.timeout(4500)})
-   if(pilot && r.status===401){signIn();return}
    if(!r.ok)throw Error()
    const data=await r.json()
    if(pilot){
@@ -152,7 +151,7 @@ async function syncLive(){
    if(today!==base){base=today;changed=true}
  }catch{if(online!==false)changed=true;online=false}
  finally{syncing=false}
- if(changed&&!$('#pilot-login')&&!modal.open&&!main.inert&&!document.activeElement.closest('input,textarea,select')){
+ if(changed&&!modal.open&&!main.inert&&!document.activeElement.closest('input,textarea,select')){
    changed=false;aggregate();render()
  }
  syncStatus()

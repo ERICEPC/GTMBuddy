@@ -79,9 +79,8 @@ async function shareFollow() {
  button.disabled=true
  try{
    const response=await operatorRequest('follow',{lead:v.id,rev:v.rev||0,status,owner,assignee,text})
-   if(response.status===401)return signIn()
    if(response.status===409){
-     err.textContent='其他运营人员已更新此线索。请保留你的备注，关闭后查看最新记录再保存。'
+     err.textContent='其他人已更新此线索。请保留你的备注，关闭后查看最新记录再保存。'
      changed=true
      return
    }
