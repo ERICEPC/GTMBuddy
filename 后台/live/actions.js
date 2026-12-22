@@ -12,6 +12,10 @@ function url(){return '#'+st.page+'?'+new URLSearchParams({site:scope,d:st.days,
 function remember(y=scrollY){history.replaceState({state:st,scope,y,depth:history.state?.depth||0},'',url())}
 function navigate(page,f={},opt={}){
  if(!Object.hasOwn(pages,page))return
+ if(page==='nx-materials'){
+   openMaterialsCatalog()
+   if(st.page===page){menu(false);return}
+ }
  remember()
  st={...fresh(),days:st.days,offset:st.offset,page,f,...opt}
  history.pushState({state:st,scope,y:0,depth:(history.state?.depth||0)+1},'',url())
@@ -23,6 +27,7 @@ function render(reset=false){
  if(reset){hiddenLines.clear();shell()}
  let k=st.page,html='',obj
  exp=[];visible=[]
+ if(showMaterialsPanel(main,content,k==='nx-materials'))return
  if(k==='sites')html=siteList()
  else if(!rows.length)html=card('官网访问',empty(online===false?'官网采集服务未连接，正在重试':online?(pilot?'当前范围尚无访问。打开官网后，稍等几秒即可查看新记录。':'所选时间暂无访问。打开测试官网后，记录将在几秒内出现。'):'正在连接采集服务…',openSite))
  else if(pilot&&k==='materials')html=materialsView()

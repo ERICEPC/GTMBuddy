@@ -1,5 +1,5 @@
-const groups=[['用户管理','Users'],['行为日志','MousePointerClick'],['线索分析','Target'],['中台设置','Settings2']]
-const pages={overview:['访问概览',0,'LayoutDashboard'],visits:['访问日志',0,'Logs'],users:['用户列表',0,'Users'],events:['用户行为分析',1,'Activity'],points:['埋点行为分析',1,'ChartColumn'],pipeline:['线索概览',2,'ChartNoAxesCombined'],leads:['线索列表',2,'BriefcaseBusiness'],sites:['站点管理',3,'Globe'],profile:['用户画像',0],report:['线索分析报告',2]}
+const groups=[['用户管理','Users'],['行为日志','MousePointerClick'],['线索分析','Target'],['内容管理','Layers3'],['中台设置','Settings2']]
+const pages={overview:['访问概览',0,'LayoutDashboard'],visits:['访问日志',0,'Logs'],users:['用户列表',0,'Users'],events:['用户行为分析',1,'Activity'],points:['埋点行为分析',1,'ChartColumn'],pipeline:['线索概览',2,'ChartNoAxesCombined'],leads:['线索列表',2,'BriefcaseBusiness'],'nx-materials':['N+X 材料管理',3,'Files'],sites:['站点管理',4,'Globe'],profile:['用户画像',0],report:['线索分析报告',2]}
 if(pilot){
  pages.materials=['资料分析',1,'Activity']
  pages.journeys=['预约漏斗',2,'Target']
@@ -29,7 +29,8 @@ function shell(){
  <div class="os-nav-search">${icon('Search',15)}<input type="search" id="navq" aria-label="搜索导航" placeholder="搜索导航"><kbd>/</kbd></div>${ib('findnav','Search','搜索导航','os-compact-search os-icon')}<nav class="os-tree"></nav>
  <div class="os-rail-foot"><span class="os-indicator"></span><span>${pilot?'官网实测数据':'本地实测数据'}</span>${ib('help','CircleHelp','使用说明','os-icon push')}</div>`
  folded.delete(g);tree()
- $('#top').innerHTML=`${ib('menu','Menu','打开导航','os-icon os-menu')}<div class="os-crumb"><span>GTM 中台</span>${icon('ChevronRight',14)}<span>${groups[g][0]}</span>${icon('ChevronRight',14)}<strong>${title}</strong></div><div class="os-tools"><button class="topscope flex" data-act="switch">${icon('Globe',15)}<span>${siteName()}</span>${icon('ChevronDown',13)}</button>${ib('search','Search','全局搜索')}${ib('help','CircleHelp','使用说明','os-icon desktop')}<button class="os-account" data-act="account"><span class="os-avatar">${pilot?"运":"本"}</span><span class="os-identity"><strong>${pilot?"运营":"本机"}</strong><small>中台管理员</small></span></button></div>`
+ const shortcut=st.page==='overview'?btn('go:nx-materials','<span>N+X 材料管理</span>'+icon('ArrowRight',14),'btn os-materials-shortcut','Files'):''
+ $('#top').innerHTML=`${ib('menu','Menu','打开导航','os-icon os-menu')}<div class="os-crumb"><span>GTM 中台</span>${icon('ChevronRight',14)}<span>${groups[g][0]}</span>${icon('ChevronRight',14)}<strong>${title}</strong></div><div class="os-tools">${shortcut}<button class="topscope flex" data-act="switch">${icon('Globe',15)}<span>${siteName()}</span>${icon('ChevronDown',13)}</button>${ib('search','Search','全局搜索')}${ib('help','CircleHelp','使用说明','os-icon desktop')}<button class="os-account" data-act="account"><span class="os-avatar">${pilot?"运":"本"}</span><span class="os-identity"><strong>${pilot?"运营":"本机"}</strong><small>中台管理员</small></span></button></div>`
 }
 function pagehead(){
  let detail=['profile','report'].includes(st.page),sitesPage=st.page==='sites'

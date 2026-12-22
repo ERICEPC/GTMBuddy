@@ -1,0 +1,37 @@
+.os-rail { overflow: hidden; }
+.os-rail .os-tree {
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: #b8c9e5 transparent;
+}
+
+.os-materials-frame {
+  display: block;
+  width: 100%;
+  height: calc(100dvh - 60px);
+  border: 0;
+}
+
+.os-tools .os-materials-shortcut {
+  margin-right: 8px;
+  min-height: 36px;
+  border-color: #aac3fc;
+  color: #1d4cc9;
+  background: #e5edff;
+  font-weight: 650;
+}
+
+@media (max-width: 800px) {
+  .os-materials-frame { height: calc(100dvh - 54px); }
+  .os-tools .os-materials-shortcut { margin-right: 2px; }
+}
+
+@media (max-width: 520px) {
+  .os-tools .os-materials-shortcut {
+    gap: 4px;
+    padding: 6px 8px;
+    font-size: 12px;
+  }
+  .os-materials-shortcut svg:last-child { display: none; }
+}
