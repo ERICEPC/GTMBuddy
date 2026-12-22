@@ -1606,6 +1606,30 @@
       if (!filtered[next]) return;
       track.scrollTo({ left: next * slideWidth, behavior: lessMotion.matches ? 'instant' : 'smooth' });
     }
+    function updateRowControls(row) {
+      const controls = row.parentElement.querySelector('.case-group-controls');
+      const end = row.scrollWidth - row.clientWidth;
+      controls.hidden = end <= 1;
+      row.tabIndex = controls.hidden ? -1 : 0;
+      controls.firstElementChild.setAttribute('aria-disabled', String(row.scrollLeft <= 1));
+      controls.lastElementChild.setAttribute('aria-disabled', String(row.scrollLeft >= end - 1));
+    }
+    function stepRow(row, delta) {
+      const next = row.children[1];
+      if (!next) return;
+      const distance = next.offsetLeft - row.firstElementChild.offsetLeft;
+      row.scrollBy({ left: delta * distance, behavior: lessMotion.matches ? 'instant' : 'smooth' });
+    }
+    function groupOffsets() {
+      return Object.fromEntries([...groupsView.querySelectorAll('.case-grid')]
+        .map(row => [row.dataset.group, row.scrollLeft]));
+    }
+    groupsView.addEventListener('scroll', e => {
+      if (e.target.matches('.case-grid')) updateRowControls(e.target);
+    }, { capture: true, passive: true });
+    const rowResize = new ResizeObserver(entries => {
+      for (const { target } of entries) if (target.isConnected) updateRowControls(target);
+    });
     track.addEventListener('scroll', () => {
       if (!slideWidth || !track.clientWidth) return;
       const position = Math.max(0, Math.min(filtered.length - 1, track.scrollLeft / slideWidth));
@@ -1620,28 +1644,44 @@
       if (width && slideIndex >= 0) track.scrollTo({ left: slideIndex * width, behavior: 'instant' });
     });
     slideResize.observe(track);
-    stopCaseCarousel = () => slideResize.disconnect();
+    stopCaseCarousel = () => {
+      slideResize.disconnect();
+      rowResize.disconnect();
+    };
     directory.addEventListener('keydown', e => {
-      if (!cardsOpen || !industry.value || previewing || e.altKey || e.ctrlKey || e.metaKey || e.target.closest('input,select')) return;
+      if (!cardsOpen || previewing || e.altKey || e.ctrlKey || e.metaKey || e.target.closest('input,select')) return;
       if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+      const row = e.target.closest('.case-group')?.querySelector('.case-grid');
+      if (!industry.value && (!row || row.scrollWidth <= row.clientWidth + 1)) return;
       e.preventDefault();
-      stepSlide(e.key === 'ArrowLeft' ? -1 : 1);
+      const delta = e.key === 'ArrowLeft' ? -1 : 1;
+      if (row) stepRow(row, delta);
+      else stepSlide(delta);
     });
     let drag;
-    track.addEventListener('dragstart', e => e.preventDefault());
-    track.addEventListener('pointerdown', e => {
-      if (e.pointerType === 'mouse' && e.button === 0 && filtered.length > 1) drag = e.clientX;
+    cards.addEventListener('dragstart', e => {
+      if (e.target.closest('.case-grid, #caseTrack')) e.preventDefault();
     });
-    track.addEventListener('pointermove', e => {
-      if (drag == null) return;
+    cards.addEventListener('pointerdown', e => {
+      const row = e.target.closest('.case-grid, #caseTrack');
+      if (e.pointerType === 'mouse' && e.button === 0 && row && row.scrollWidth > row.clientWidth + 1) {
+        drag = { row, x: e.clientX };
+      }
+    });
+    cards.addEventListener('pointermove', e => {
+      if (!drag) return;
       if (!(e.buttons & 1)) { drag = null; return; }
-      if (Math.abs(e.clientX - drag) > 6) track.setPointerCapture(e.pointerId);
+      if (Math.abs(e.clientX - drag.x) > 6) drag.row.setPointerCapture(e.pointerId);
     });
-    track.addEventListener('pointerup', e => {
-      if (drag != null && Math.abs(e.clientX - drag) > 40) stepSlide(e.clientX < drag ? 1 : -1);
+    cards.addEventListener('pointerup', e => {
+      if (drag && Math.abs(e.clientX - drag.x) > 40) {
+        const delta = e.clientX < drag.x ? 1 : -1;
+        if (drag.row === track) stepSlide(delta);
+        else stepRow(drag.row, delta);
+      }
       drag = null;
     });
-    track.addEventListener('pointercancel', () => { drag = null; });
+    cards.addEventListener('pointercancel', () => { drag = null; });
 
     function drawDirectory(reset = false) {
       if (!cardsOpen) return;
@@ -1656,7 +1696,7 @@
       const overview = !industry.value;
       directory.classList.toggle('grouped-mode', overview);
       heading.querySelector('.case-guide').textContent = overview
-        ? '按行业和场景分组展示，可搜索方案或选择左侧分类。'
+        ? '按行业和场景分组展示，同组更多方案可左右滑动查看。'
         : xs.length > 1 ? '点击箭头或左右滑动切换方案。' : '按行业或关键词筛选方案。';
       groupsView.hidden = !overview || !xs.length;
       stage.hidden = overview || !xs.length;
@@ -1664,14 +1704,28 @@
       edgeControls.hidden = pager.hidden = overview || xs.length < 2;
       slideIndex = -1;
       turning = [];
+      drag = null;
+      rowResize.disconnect();
       if (overview) {
         cards.removeAttribute('aria-roledescription');
         track.replaceChildren();
-        groupsView.innerHTML = grouped(xs).map(([name, items]) => `
-          <section class="case-group">
-            <h3>${esc(name)}<small>${items.length} 个方案</small></h3>
-            <div class="case-grid">${items.map(item => caseCard(item)).join('')}</div>
+        const offsets = reset ? {} : groupsView.childElementCount ? groupOffsets() : saved?.groupOffsets;
+        groupsView.innerHTML = grouped(xs).map(([name, items], i) => `
+          <section class="case-group" aria-labelledby="case-group-${i}">
+            <div class="case-group-heading">
+              <h3 id="case-group-${i}">${esc(name)}<small>${items.length} 个方案</small></h3>
+              <div class="case-group-controls" hidden>
+                <button class="module-stage-turn" type="button" data-row-step="-1" aria-label="上一张${esc(name)}方案" aria-controls="case-row-${i}">‹</button>
+                <button class="module-stage-turn" type="button" data-row-step="1" aria-label="下一张${esc(name)}方案" aria-controls="case-row-${i}">›</button>
+              </div>
+            </div>
+            <div class="case-grid" id="case-row-${i}" data-group="${esc(name)}" role="group" aria-labelledby="case-group-${i}">${items.map(item => caseCard(item)).join('')}</div>
           </section>`).join('');
+        for (const row of groupsView.querySelectorAll('.case-grid')) {
+          row.scrollLeft = offsets?.[row.dataset.group] || 0;
+          updateRowControls(row);
+          rowResize.observe(row);
+        }
         if (reset) cards.scrollTop = 0;
         return;
       }
@@ -1686,7 +1740,8 @@
 
     function rememberDirectory(focus) {
       const state = { fromCards: true, offset: mobileOffset, selected: cur?.no,
-        term: search.value, industry: industry.value, sideTop: categories.scrollTop, cardsTop: cards.scrollTop, focus };
+        term: search.value, industry: industry.value, sideTop: categories.scrollTop, cardsTop: cards.scrollTop,
+        groupOffsets: groupOffsets(), focus };
       const destination = cardsOpen && sub !== 'catalog' ? '#/solutions/catalog' : location.href;
       history.replaceState({ ...history.state, directory: state }, '', destination);
     }
@@ -1868,6 +1923,13 @@
       filterResults();
     });
     cards.addEventListener('click', event => {
+      const rowStep = event.target.closest('button[data-row-step]');
+      if (rowStep) {
+        if (rowStep.getAttribute('aria-disabled') !== 'true') {
+          stepRow(rowStep.closest('.case-group').querySelector('.case-grid'), Number(rowStep.dataset.rowStep));
+        }
+        return;
+      }
       const step = event.target.closest('button[data-step]');
       if (step) {
         if (step.getAttribute('aria-disabled') !== 'true') stepSlide(Number(step.dataset.step));
