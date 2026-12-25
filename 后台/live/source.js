@@ -117,6 +117,8 @@ function syncStatus(){
  const status=$('#syncStatus')
  if(status){status.textContent=online===null?'正在连接':online?'实时 · '+clock(Date.now()/1000+28800):'连接中断 · 重试';status.style.color=online===false?'#b42318':'#168055'}
 }
+let nxRevision = null
+const nxAvailable = () => nxRevision != null
 async function syncLive(){
  if(syncing)return
  syncing=true
@@ -128,6 +130,18 @@ async function syncLive(){
    const data=await r.json()
    if(pilot){
      if(data.env!=='production')throw Error()
+     const revision = data.nxRevision ?? null
+     if(revision!==nxRevision && cursor){
+       // Re-read immutable events against newly arrived dimensions without appending duplicates.
+       nxRevision=revision
+       raw=[];cursor=0;visitStarts.clear()
+       if(typeof nxReport!=='undefined')nxReport.reset()
+       changed=true
+       setTimeout(syncLive,0)
+       return
+     }
+     if(revision!==nxRevision)changed=true
+     nxRevision=revision
      liveEnvironment=data.env
      fullSite=data.allPages===true
      meters=data.metrics
@@ -141,6 +155,7 @@ async function syncLive(){
    if(online!==true)changed=true
    online=true
    if(data.events.length){
+     if(pilot&&typeof nxReport!=='undefined')nxReport.reset()
      const incoming=data.events.map(toEvent)
      for(const event of incoming)visitStarts.set(event.v.id,Math.min(visitStarts.get(event.v.id)??Infinity,event.t))
      raw.push(...incoming)

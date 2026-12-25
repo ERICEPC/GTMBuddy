@@ -9,7 +9,7 @@ function materialGroups(list) {
  const relevant=list.filter(e=>e.raw.obj&&assetTitles[e.raw.tab]&&[
    'asset_view','reader_progress','video_progress','download_result','demo_launch','demo_interaction','access_gate',
    'asset_error','asset_unavailable'].includes(e.raw.name))
- return group(relevant,e=>[e.raw.obj,e.raw.tab,e.raw.version].join('|')).map(([,a])=>{
+ return group(relevant,e=>[e.raw.obj,e.raw.tab,e.raw.version,e.raw.basis==='target'?e.raw.target_release_id:e.raw.release_id,e.raw.variant,e.raw.attribution].join('|')).map(([,a])=>{
    const {obj,tab,version}=a[0].raw
    const pageReads=a.filter(e=>e.raw.name==='reader_progress')
    const video=a.filter(e=>e.raw.name==='video_progress').sort((x,y)=>x.raw.start-y.raw.start)
@@ -20,7 +20,8 @@ function materialGroups(list) {
      end=Math.max(end,x.end)
    }
    const n=key=>a.filter(e=>e.raw.name===key).length
-   const total=video[0]?.raw.total||pageReads[0]?.raw.total||0
+   const totals=uniq([...video,...pageReads].map(e=>e.raw.total))
+   const total=totals.length===1?totals[0]:0
    const readMs=sum(pageReads,e=>e.raw.ms),ms=sum(video,e=>e.raw.ms)
    return {obj,tab,version,a,p:a[0].v.p,units,total,ms,readMs,
      delivered:a.filter(e=>e.raw.name==='download_result'&&e.raw.result==='ok').length,
@@ -32,7 +33,8 @@ function materialGroups(list) {
 function mediaCards(items) {
  if(!items.length)return ''
  return '<div class="media-notes">'+items.map(x=>{
-   const detail=[x.tab==='files'?'实播 '+(x.ms/1000).toFixed(1)+' 秒':x.total?x.units+' / '+x.total+' 页':'',
+   const release=x.a[0].raw
+   const detail=[release.release_id?esc((release.source_version||'版号待核')+' · '+release.release_id+' · '+release.variant):'',x.tab==='files'?'实播 '+(x.ms/1000).toFixed(1)+' 秒':x.total?x.units+' / '+x.total+' 页':'',
      x.coverage!=null?'覆盖 '+pct(x.coverage,1):'', x.launches?'启动 '+x.launches+' 次':'',
      x.interactions?'演示内点击 '+x.interactions+' 次':'',x.gates?'权限拦截 '+x.gates+' 次':'',
      x.delivered?'交付 '+x.delivered+' 次':''].filter(Boolean)
@@ -101,11 +103,12 @@ function insightTable(head,items,action) {
 }
 function materialsView() {
  const items=materialGroups(events).sort((a,b)=>b.viewers-a.viewers)
- const head=['内容','资料','浏览人数','有效阅读','实播时长','演示启动','权限拦截','已交付','加载异常','版本']
+ const head=['内容','资料','浏览人数','有效阅读','实播时长','演示启动','权限拦截','已交付','加载异常','技术标识','原始版号','发布 ID','用途','归属状态']
  const cells=items.map(m=>[m.p,assetTitles[m.tab],m.viewers,(m.readMs/1000).toFixed(1)+' 秒',
-   (m.ms/1000).toFixed(1)+' 秒',m.launches,m.gates,m.delivered,m.errors,m.version])
+   (m.ms/1000).toFixed(1)+' 秒',m.launches,m.gates,m.delivered,m.errors,m.version,...(typeof nxReport!=='undefined'?nxReport.classic(m.a[0].raw):['—','—','—','—'])])
  return card('资料使用情况','<p class="hint">按内容、资料和版本统计。点击一行查看行为明细，个人阅读页数和播放覆盖率见访问轨迹。</p>'+
-   insightTable(head,cells,i=>'materialEvents:'+items[i].obj+':'+items[i].tab+':'+items[i].version),'','list pad')
+   insightTable(head,cells,i=>items[i].a[0].raw.kind&&items[i].a[0].raw.case_id&&typeof nxReport!=='undefined'?
+     'nxClassic:'+items[i].a[0].raw.id:'materialEvents:'+items[i].obj+':'+items[i].tab+':'+items[i].version),'','list pad')
 }
 function journeysView() {
  const items=group(events.filter(e=>e.raw.journey&&/^(cta_click|form_)/.test(e.raw.name)),e=>e.raw.journey)
