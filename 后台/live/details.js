@@ -1,5 +1,5 @@
 function timeline(a,highlight,full=false){
- return `<div class="timeline">${a.map(e=>`<div class="event ${highlight===e.raw.id?'focusEvent':''}"><time>${full?stamp(e.t).slice(0,5)+'<br>':''}${clock(e.t)}</time><div class="trail"></div><div><b>${types[e.type]} · ${e.target}</b><p>${[e.detail,e.sec?dur(e.sec):'',full?link('visit:'+e.v.id+':'+e.raw.id,e.v.id):e.v.p,roles[e.v.r]].filter(Boolean).join('　')}</p></div></div>`).join('')}</div>`
+ return `<div class="timeline">${a.map(e=>`<div class="event ${highlight===e.raw.id?'focusEvent':''}"><time>${full?stamp(e.t).slice(0,5)+'<br>':''}${clock(e.t)}</time><div class="trail"></div><div><b>${types[e.type]} · ${e.target}</b><p>${[e.detail,e.sec?dur(e.sec):'',full?link('visit:'+e.v.id+':'+e.raw.id,e.v.id):e.v.p,roles[e.v.r]].filter(Boolean).join('　')}</p>${pilot&&typeof nxReport!=='undefined'?nxReport.trace(e.raw):''}</div></div>`).join('')}</div>`
 }
 const person=v=>`<div class="person flex"><span class="avatar av${v.r}">${icon(v.r===2?'Building2':'UserRound',24)}</span><div><h2>${userName(v)}　${role(v.r)}</h2><p class="sublines">${v.uid}　·　${esc(domain(v.site))}</p></div></div>`
 function visit(id,at){

@@ -20,15 +20,15 @@ function cells(k,v,i){
  if(pilot&&k==='users')return [who(v),role(v.r),accountSource(v),displayTime(v.registered),displayTime(v.lastLogin),
    v.n+' 次',uniq(v.a.flatMap(a=>a.products)).join('、')||'—','用户画像']
  if(k==='users')return [who(v)+domainCell(v),role(v.r),v.org||'—',latest(v),v.n,uniq(v.a.map(a=>a.p)).join('、'),'用户画像']
- if(k==='events')return [latest(v)+domainCell(v.v),who(v.v),role(v.v.r),eventPage(v)+(v.v.p!==v.page?'<small>'+v.v.p+'</small>':''),badge(types[v.type],v.type===2?'':v.type===8?'green':'blue'),v.target+(v.detail?'<small>'+v.detail+'</small>':''),v.sec?dur(v.sec):'—','查看轨迹']
+ if(k==='events')return [latest(v)+domainCell(v.v),who(v.v),role(v.v.r),eventPage(v)+(v.v.p!==v.page?'<small>'+v.v.p+'</small>':''),badge(types[v.type],v.type===2?'':v.type===8?'green':'blue'),v.target+(v.detail?'<small>'+v.detail+'</small>':'')+(pilot&&typeof nxReport!=='undefined'?nxReport.trace(v.raw):''),v.sec?dur(v.sec):'—','查看轨迹']
  if(k==='points')return [rank(i)+v.target,fmt(v.c),fmt(v.uv),fmt(v.h),v.h?dur(Math.round(v.sec)):'—',rate(v),v.seen,v.seen?pct(v.reached,v.seen):'—','查看明细']
  return [id,who(v),v.p,lv(v.level),latest(v),statusTag(v.status),esc(v.assignee||owners[v.owner]),'分析报告']
 }
 function exportRows(k,a){
  if(pilot&&k==='users')return [['站点','用户编号','手机号尾号','身份','账号来源','注册时间','最近登录','本期访问次数','兴趣产品'],
   ...a.map(v=>[domain(v.site),v.uid,v.phone||'',roles[v.r],accountSource(v),displayTime(v.registered),displayTime(v.lastLogin),v.n,uniq(v.a.flatMap(a=>a.products)).join('、')])]
- if(pilot&&k==='events')return [['站点','访问编号','行为编号','时间','身份','用户编号','页面','产品或内容','行为','埋点','补充信息','资料','页码','时长毫秒','流程编号','结果','资料版本'],
-   ...a.map(e=>[domain(e.v.site),e.v.id,e.raw.id,stamp(e.t),roles[e.v.r],e.v.uid,e.page,e.v.p,types[e.type],e.target,e.detail,assetTitles[e.raw.tab]||'',e.raw.unit||'',e.raw.ms||'',e.raw.journey||'',e.raw.result||'',e.raw.version||''])]
+ if(pilot&&k==='events')return [['站点','访问编号','行为编号','时间','身份','用户编号','页面','产品或内容','行为','埋点','补充信息','资料','页码','时长毫秒','流程编号','结果','资料版本',...(typeof nxReport!=='undefined'?nxReport.csvHead:[])],
+   ...a.map(e=>[domain(e.v.site),e.v.id,e.raw.id,stamp(e.t),roles[e.v.r],e.v.uid,e.page,e.v.p,types[e.type],e.target,e.detail,assetTitles[e.raw.tab]||'',e.raw.unit||'',e.raw.ms||'',e.raw.journey||'',e.raw.result||'',e.raw.version||'',...(typeof nxReport!=='undefined'?nxReport.csvRow(e.raw):[])])]
  let box=document.createElement('div')
  return [['站点',...headers[k].slice(0,-1)],...a.map(v=>[k==='points'?domain(st.f.s||scope):domain((v.v||v).site),...cells(k,v,0).slice(0,-1).map((val,i)=>{if(!i&&k==='points')return v.target;box.innerHTML=String(val).replaceAll('<small>',' <small>');for(let node of box.querySelectorAll('small'))if(node.textContent===domain((v.v||v).site))node.remove();return box.textContent.trim()})])]
 }
@@ -66,6 +66,7 @@ function renderTable(){
  visible=list.filter(x=>{
  if(k==='points')return x.target.toLowerCase().includes(q)
  let v=x.v||x
+ if(f.nxBucket&&(!x.raw||typeof nxReport==='undefined'||nxReport.bucket(x.raw)!==f.nxBucket))return false
  return (!f.version||String(x.raw?.version)===f.version)&&(!f.asset||x.raw?.tab===f.asset)&&(!f.result||x.raw?.result===f.result)&&(!f.flow||x.raw?.journey===f.flow)&&matches(v)&&(f.type==null||f.type==x.type)&&(!f.webpage||eventPage(x)===f.webpage)&&(!f.target||x.target===f.target)&&(!q||[v.id,v.uid,v.p,v.phone,v.org,domain(v.site),x.target,x.detail,x.page,roles[v.r],x.type!=null?types[x.type]:''].join(' ').toLowerCase().includes(q))
  })
  if(pilot&&['users','accounts'].includes(k)&&$('[data-act=csv]'))$('[data-act=csv]').disabled=!visible.length

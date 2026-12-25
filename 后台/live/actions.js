@@ -4,7 +4,7 @@ function route(){
  if(site(q.get('site'))||q.get('site')==='all'&&sites.length>1)scope=q.get('site')
  if(!site(scope)&&(scope!=='all'||sites.length===1))scope='main'
  let days=Number(q.get('d')),offset=Number(q.get('o'))
- st={...fresh(),page:Object.hasOwn(pages,page)?page:'overview',id:q.get('id')||'',days:days>=1&&days<=30&&Number.isInteger(days)?days:pilot?7:1,offset:offset>=0&&offset<=29&&Number.isInteger(offset)?offset:0}
+ st={...fresh(),page:Object.hasOwn(pages,page)?page:'overview',id:q.get('id')||'',days:days>=1&&days<=(pilot?60:30)&&Number.isInteger(days)?days:pilot?7:1,offset:offset>=0&&offset<=(pilot?59:29)&&Number.isInteger(offset)?offset:0}
  if(history.state?.state&&history.state.scope===scope)st=history.state.state
  aggregate();render(true);scrollTo(0,history.state?.y||0)
 }
@@ -34,6 +34,7 @@ function render(reset=false){
    obj=users.find(v=>v.id===st.id)
    html=obj?profile(obj):directoryOnline===null?empty('正在同步账号…'):empty('当前范围内未找到账号',link('go:users','返回用户列表'))
  }
+ else if(pilot&&k==='materials'&&nxAvailable()&&typeof nxReport!=='undefined')html=nxReport.report()
  else if(!rows.length)html=card('官网访问',empty(online===false?'官网采集服务未连接，正在重试':online?(pilot?'当前范围尚无访问。打开官网后，稍等几秒即可查看新记录。':'所选时间暂无访问。打开测试官网后，记录将在几秒内出现。'):'正在连接采集服务…',openSite))
  else if(pilot&&k==='materials')html=materialsView()
  else if(pilot&&k==='journeys')html=journeysView()
@@ -43,7 +44,8 @@ function render(reset=false){
  else html=listPage()
  content.innerHTML=pagehead()+(pilot?pilotTools():'')+html
  if($('#results'))renderTable()
- if(!rows.length&&!(pilot&&['users','accounts'].includes(k))&&$('[data-act=csv]'))$('[data-act=csv]').disabled=true
+ if(pilot&&k==='materials'&&nxAvailable()&&typeof nxReport!=='undefined'&&$('[data-act=csv]'))$('[data-act=csv]').disabled=exp.length<2
+ else if(!rows.length&&!(pilot&&['users','accounts'].includes(k))&&$('[data-act=csv]'))$('[data-act=csv]').disabled=true
  draw();syncStatus();if(reset)content.animate([{opacity:.65},{opacity:1}],{duration:150})
 }
 function filter(key,value){if(['p','asset'].includes(key))delete st.f.version;if(value==='')delete st.f[key];else st.f[key]=value;st.num=1;render();remember()}
@@ -56,18 +58,19 @@ function search(q=''){
  $('#findings').innerHTML=items.join('')||empty('没有找到匹配的记录')
 }
 function calendar(){
- const dt=(id,title,t)=>`<label>${title}<input type="date" required id="${id}" min="${date(base-29*day)}" max="${date(base)}" value="${date(t)}"></label>`
- dialog('选择统计周期',dt('from','开始日期',base-(st.offset+st.days-1)*day)+dt('to','结束日期',base-st.offset*day)+'<p>按北京时间查看最近 30 天的实测记录。</p><p class="error"></p>','apply','应用')
+ const dt=(id,title,t)=>`<label>${title}<input type="date" required id="${id}" min="${date(base-(pilot?59:29)*day)}" max="${date(base)}" value="${date(t)}"></label>`
+ dialog('选择统计周期',dt('from','开始日期',base-(st.offset+st.days-1)*day)+dt('to','结束日期',base-st.offset*day)+'<p>按北京时间查看最近 '+(pilot?60:30)+' 天的实测记录。</p><p class="error"></p>','apply','应用')
 }
-function csv(comparing=false){
- let a=comparing?compareRows:$('#results')?exportRows(st.page,visible):exp
+function csv(comparing=false,review){
+ let a=review|| (comparing?compareRows:$('#results')?exportRows(st.page,visible):exp)
  if(a.length<2)return toast('没有可导出的记录')
- let str=a.map(row=>row.map(x=>'"'+String(x).replace(/^[=+@-]/,"'$&").replaceAll('"','""')+'"').join(',')).join('\r\n')
- let link=document.createElement('a');link.href=URL.createObjectURL(new Blob(['\uFEFF'+str],{type:'text/csv;charset=utf-8'}));link.download=domain(scope)+'-'+(comparing?'站点对比':pages[st.page][0])+'-'+when()+'.csv';link.click();setTimeout(()=>URL.revokeObjectURL(link.href),3000);toast('已导出 '+fmt(a.length-1)+' 条记录')
+ let str=a.map(row=>row.map(x=>'"'+String(x).replace(/^\s*[=+@-]/,"'$&").replaceAll('"','""')+'"').join(',')).join('\r\n')
+ let link=document.createElement('a');link.href=URL.createObjectURL(new Blob(['\uFEFF'+str],{type:'text/csv;charset=utf-8'}));link.download=domain(scope)+'-'+(review?'待核与跨版差异':comparing?'站点对比':pages[st.page][0])+'-'+(st.page==='materials'&&st.f.nxFrom?st.f.nxFrom+'-'+st.f.nxTo:when())+'.csv';link.click();setTimeout(()=>URL.revokeObjectURL(link.href),3000);toast('已导出 '+fmt(a.length-1)+' 条记录')
 }
 function findNav(){if(innerWidth<=800)menu(true);document.body.classList.remove('os-compact');shell();$('#navq').focus()}
 function act(key){
  let [a,x,y,z]=key.split(':')
+ if(pilot&&a.startsWith('nx')&&typeof nxReport!=='undefined'){nxReport.act(a,x);return}
  switch(a){
  case 'menu':menu(!side.classList.contains('os-open'));break
  case 'fold':folded.has(+x)?folded.delete(+x):folded.add(+x);tree($('#navq').value.trim());break
@@ -88,15 +91,15 @@ function act(key){
    render()
    break
  case 'switch':switcher();break
- case 'sync':changed=true;syncLive();break
+ case 'sync':if(typeof nxReport!=='undefined')nxReport.reset();changed=true;syncLive();break
  case 'profile':case 'report':navigate(a,{}, {id:x});break
  case 'back':if(history.state?.depth)history.back();else navigate(pane());break
  case 'visit':visit(x,y);break
  case 'follow':follow();break
  case 'saveFollow':saveFollow();break
  case 'calendar':calendar();break
- case 'apply':{let from=Date.parse($('#from').value)/1000,to=Date.parse($('#to').value)/1000;if(!(from<=to&&from>=base-29*day&&to<=base))return $('.error').textContent='请检查起止日期和可选范围';navigate(st.page,st.f,{days:1+(to-from)/day,offset:(base-to)/day});break}
- case 'days':navigate(st.page,st.f,{days:[1,7,30][x],offset:0});break
+ case 'apply':{let from=Date.parse($('#from').value)/1000,to=Date.parse($('#to').value)/1000;if(!(from<=to&&from>=base-(pilot?59:29)*day&&to<=base))return $('.error').textContent='请检查起止日期和可选范围';delete st.f.nxFrom;delete st.f.nxTo;navigate(st.page,st.f,{days:1+(to-from)/day,offset:(base-to)/day});break}
+ case 'days':delete st.f.nxFrom;delete st.f.nxTo;navigate(st.page,st.f,{days:[1,7,30][x],offset:0});break
  case 'dim':st.num=1;st.metric=+x;delete st.f.q;render();remember();break
  case 'trend':case 'metric':st[a]=+x;hiddenLines.clear();render();break
  case 'legend':if(hiddenLines.has(+x))hiddenLines.clear();else{hiddenLines.clear();hiddenLines.add(+x)}render();break
