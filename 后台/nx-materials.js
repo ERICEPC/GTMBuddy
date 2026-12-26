@@ -165,6 +165,15 @@ window.addEventListener('message', async event => {
       nxUploadActive = reserved = true
     }
     const result = await nxFetch(request,reserved || ['inspect','publish'].includes(data.op) ? 590000 : 20000)
+    if(result.status===401) {
+      nxAccess=null
+      const action=document.querySelector('#top .nx-owner-action')
+      if(action) {
+        action.textContent='飞书管理员登录'
+        action.title='请使用已登记的材料管理员账号重新登录'
+        action.dataset.signedIn='false'
+      }
+    }
     if (result.status===200) {
       if (data.op==='catalog') nxAccess=Array.isArray(result.body?.items) ? nxSetAccess(result.body.capabilities) : null
       if (['uploads','jobs','tasks'].includes(data.op) && Array.isArray(result.body?.items)) {
@@ -188,6 +197,47 @@ function openMaterialsCatalog(){
   materialsFrame?.contentWindow?.postMessage('gtm:open-materials-catalog','*')
 }
 
+// Only the outer GTM document can initiate the existing Feishu login.
+// The opaque materials frame receives a refresh request, never an identity.
+async function nxReviewAccount() {
+  const account=document.querySelector('#top .os-tools .os-account')
+  if (!account || location.pathname!=='/gtm/live/') return
+  try {
+    const response=await fetch('/api/nx/review-session',{
+      cache:'no-store', credentials:'same-origin', redirect:'error', signal:AbortSignal.timeout(12000)
+    })
+    if (!response.ok) return
+    const info=await response.json()
+    if (info.enabled!==true || typeof info.authenticated!=='boolean' || !account.isConnected) return
+    const signedIn=info.authenticated
+    const action=document.createElement('button')
+    action.type='button'
+    action.className='btn os-materials-shortcut nx-owner-action'
+    action.dataset.signedIn=String(signedIn)
+    action.textContent=signedIn?'材料管理员 · 退出':'飞书管理员登录'
+    action.title=signedIn?'退出材料管理员登录':'仅限已登记管理员，登录后可核验和预览 01 号素材'
+    action.addEventListener('click',async()=>{
+      if(action.dataset.signedIn!=='true')return location.assign('/api/nx/auth/review')
+      if(nxUploadActive) {action.textContent='请等待上传完成'; return}
+      action.disabled=true
+      try {
+        const done=await fetch('/api/nx/review-session/logout',{
+          method:'POST',credentials:'same-origin',redirect:'error',signal:AbortSignal.timeout(12000)
+        })
+        if(!done.ok)throw Error()
+        nxAccess=null
+        location.reload()
+      } catch { action.disabled=false; action.textContent='退出失败，重试' }
+    })
+    account.replaceWith(action)
+    if(signedIn && materialsFrame && !materialsFrame.hidden) {
+      const check=()=>materialsFrame?.contentWindow?.postMessage('gtm:refresh-materials','*')
+      materialsFrame.addEventListener('load',check,{once:true})
+      check()
+    }
+  } catch { /* No review integration on other deployments. */ }
+}
+
 function showMaterialsPanel(main,content,active){
   content.hidden=active
   if(active&&!materialsFrame){
@@ -201,5 +251,6 @@ function showMaterialsPanel(main,content,active){
   }
   // Keep this page mounted so existing drafts survive navigation within the dashboard.
   if(materialsFrame)materialsFrame.hidden=!active
+  if(active)nxReviewAccount()
   return active
 }

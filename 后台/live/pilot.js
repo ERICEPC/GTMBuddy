@@ -20,12 +20,13 @@ async function operatorRequest(action, data) {
 function pilotTools() {
   const scopeLabel = mineOnly ? '只看本机' : '全部访客'
   return `<div class="pilot-strip"><div><strong>${scopeName()}</strong>
-    <span>${scopeLabel}</span></div>
+    <span>${scopeLabel}</span><span>${loadingMore?'正在加载，汇总暂不完整':online?'报表 V2 · 采集 '+audienceSummary.collection:'报表 V2'}</span></div>
     <div class="flex">${btn('scopePilot', mineOnly ? '看全部访客' : '只看本机', 'btn sm')}
     ${openSite}</div></div>`
 }
 const assetTitles = {ui:'一页图',pdf:'PDF',files:'视频',demo:'Demo'}
 const pilotLabels = {
+  content_engaged:'内容持续浏览', content_view:'内容区可见',
   demo_interaction:'演示内控件点击', support_open:'打开咨询', session_end:'会话结束',
   auth_return:'登录回访核验', reader_navigate:'翻页请求', reader_render:'页码显示', asset_error:'资料异常',
   video_start:'开始播放', form_submit:'提交尝试', form_result:'申请结果',
@@ -59,7 +60,7 @@ function describePilot(x) {
   else if (x.name === 'access_gate') title = [asset, key].filter(Boolean).join(' · ')
   else if (x.name === 'auth_result') title = roles[['guest','member','partner','employee','enterprise'].indexOf(x.role)]
   else if (x.name === 'page_view') title = pageTitle[x.page]
-  else if (['product_select','content_view','module_view','preview_open','preview_close','case_slide'].includes(x.name)) title = locationName
+  else if (['product_select','content_view','content_engaged','module_view','preview_open','preview_close','case_slide'].includes(x.name)) title = locationName
   else if (x.name === 'tab_select') title = [assetTitles[x.fromTab],asset].filter(Boolean).join(' → ')
   else if (x.name === 'form_result') title = '受理编号 ' + x.submission.slice(0,8)
   else if (x.name === 'section_view') title = nameOf(x.section)
@@ -67,7 +68,9 @@ function describePilot(x) {
   else if (x.name === 'asset_view') title=asset || '资料'
   const state = {accepted:'已受理',rejected:'已拒绝',unconfirmed:'待核对',ok:'已交付',denied:'无权限',partial:'部分传输',failed:'未完成'}
   const notes = [
-    x.name==='auth_result'&&!x.stable?'旧版会话':'',
+    x.name==='auth_result'&&!x.stable?'临时身份，未并入稳定账号':'',
+    x.name==='view_active'?(x.measurement===2?'前台活跃 · V2':'旧版停留 · V1'):'',
+    x.name==='content_engaged'?'非默认内容连续可见 5 秒':'',
     x.count!=null ? '匹配 '+x.count+' 项' : '',
     x.surface==='default'?'默认展示':x.surface==='preview'?'快览':'',
     x.name==='product_select' && x.source==='direct' ? '直接进入' : '',
@@ -88,24 +91,25 @@ function pilotSummary() {
   const clicks = count('element_click')
   const results = events.filter(e => e.raw.name === 'form_result' && e.raw.result === 'accepted')
   const data = [
-    ['内容有效浏览', count('content_view'), 'content_view'],
+    ['内容区可见', count('content_view'), 'content_view'],
+    ['持续浏览', audienceSummary.measured?count('content_engaged'):'—', 'content_engaged'],
     ['控件点击', clicks, 'element_click'],
     ['触发权限限制', count('access_gate'), 'access_gate'],
     ['预约入口点击', count('cta_click'), 'cta_click'],
-    ['已受理申请', results.length, 'form_result']
+    ['受理回执（全身份）', results.length, 'form_result']
   ]
   return '<div class="pilot-stats">' + data.map(([title,value,key]) =>
-    btn(key==='form_result' ? 'acceptedForms' : 'filter:type:' + keys.indexOf(key) + ':events', '<span>' + title + '</span><b>' + fmt(value) + '</b>', 'pilot-stat')
+    metricTile('pilot-stat',title,fmt(value),key==='form_result' ? 'acceptedForms' : 'filter:type:' + keys.indexOf(key) + ':events')
   ).join('') + '</div>'
 }
 function visitMetrics(v) {
   const a = v.ev.map(e=>e.raw)
   const media = materialGroups(v.ev)
   return summary([
-    ['已读资料',media.filter(x=>x.units).length+' 份'],
+    ['达标资料份数',media.filter(x=>x.units).length+' 份'],
     ['视频实播',(sum(media,x=>x.ms)/1000).toFixed(1)+' 秒'],
     ['权限拦截',a.filter(e=>e.name==='access_gate').length+' 次'],
     ['控件点击',a.filter(e=>e.name==='element_click').length+' 次'],
-    ['资料交付',a.filter(e=>e.name==='download_result'&&e.result==='ok').length+' 次']
+    ['完整交付记录',a.filter(e=>e.name==='download_result'&&e.result==='ok').length+' 次']
   ])+mediaCards(media)
 }

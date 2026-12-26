@@ -1495,6 +1495,10 @@ nxWork.addEventListener('close',()=>{
 });
 
 window.addEventListener('message',event=>{
+ if(embeddedInGtm&&event.source===window.parent&&event.origin===location.origin&&event.data==='gtm:refresh-materials'){
+  const check=app.querySelector('[data-nx="check"][data-nx-case="01"]');
+  if(check&&!nxChecking&&!nxWork.open)nxCheck(check);
+ }
  if(embeddedInGtm&&event.source===window.parent&&event.data==='gtm:open-materials-catalog'&&location.hash!=='#/materials'){
   location.replace('#/materials')
  }
