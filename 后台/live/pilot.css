@@ -74,3 +74,12 @@
  .kpi .spark{display:none}
 }
 @media print{.metric-help,.metric-primary,.metric-explanation{display:none!important}}
+
+.report-pending{padding:24px}
+.report-pending strong{font-size:16px}
+.report-pending p{color:#536780;margin:6px 0 16px}
+.pending-definitions{display:flex;gap:10px 22px;flex-wrap:wrap;padding-top:14px;border-top:1px solid #e6ecf4}
+.pending-definitions span{display:flex;align-items:center;color:#264365;font-size:13px}
+@media(max-width:600px){.report-pending{padding:16px}.pending-definitions{display:grid;grid-template-columns:1fr 1fr;gap:10px 4px}}
+img[data-illustration]:not([src]){visibility:hidden}
+.os-brand img[data-illustration]:not([src]){display:none}

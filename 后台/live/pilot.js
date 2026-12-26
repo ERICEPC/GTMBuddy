@@ -19,10 +19,24 @@ async function operatorRequest(action, data) {
 }
 function pilotTools() {
   const scopeLabel = mineOnly ? '只看本机' : '全部访客'
+  const version=historyReady?'报表 V2 · 采集 '+audienceSummary.collection:'报表 V2'
+  const progress=loadingMore?' · 已读取 '+fmt(raw.length)+' 条事件'+(historyReady?'，显示上次完整结果':''):''
   return `<div class="pilot-strip"><div><strong>${scopeName()}</strong>
-    <span>${scopeLabel}</span><span>${loadingMore?'正在加载，汇总暂不完整':online?'报表 V2 · 采集 '+audienceSummary.collection:'报表 V2'}</span></div>
+    <span>${scopeLabel}</span><span>${version+progress}</span></div>
     <div class="flex">${btn('scopePilot', mineOnly ? '看全部访客' : '只看本机', 'btn sm')}
     ${openSite}</div></div>`
+}
+function pendingReport(){
+  const definitions={
+    points:['控件点击','点击访客','曝光访客','未匹配点击','曝光后点击率','页面控件互动率'],
+    audience:['浏览器 UV','仅游客','稳定活跃账号','本期登录账号','前台活跃','持续浏览']
+  }
+  const names=definitions[st.page]||['浏览器 UV','新开始访问','核验登录次数','平均活跃时长','持续浏览','曝光后点击率']
+  const message=online===false?'同步中断，将从上次读完的位置重试':raw.length?'正在同步访问记录':'正在连接官网采集服务'
+  return '<section class="card report-pending"><div role="status"><strong>'+message+
+    '</strong><p>全部批次读完后显示统计结果。等待时可以点 ⓘ 查看口径。</p></div>'+
+    '<div class="pending-definitions">'+names.map(label=>'<span>'+esc(label)+metricHelp(label)+'</span>').join('')+
+    '</div></section>'
 }
 const assetTitles = {ui:'一页图',pdf:'PDF',files:'视频',demo:'Demo'}
 const pilotLabels = {

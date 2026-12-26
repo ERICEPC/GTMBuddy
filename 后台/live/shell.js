@@ -12,7 +12,7 @@ const info=(title,text)=>`<div><small>${title}${metricHelp(title)}</small><b>${t
 const badge=(v,c='blue')=>`<span class="badge ${c}">${esc(v)}</span>`,role=r=>badge(roles[r],['','blue','green','violet','amber'][r]),statusTag=x=>badge(statuses[x],['amber','blue','green',''][x]),lv=x=>badge(levels[x],['red','amber','blue'][x])
 const seg=(key,a,sel)=>`<div class="seg">${a.map((n,i)=>btn(key+':'+i,n,sel===i?'on':'')).join('')}</div>`
 const summary=list=>'<div class="summary">'+list.map(([a,b])=>info(a,b)).join('')+'</div>'
-const empty=(msg='暂无数据',action='')=>`<div class="empty"><img width="80" height="65" src="${emptyPic}" alt=""><p>${msg}</p>${action}</div>`
+const empty=(msg='暂无数据',action='')=>`<div class="empty"><img width="80" height="65" data-illustration="emptyPic" alt=""><p>${msg}</p>${action}</div>`
 const siteName=()=>esc(domain(scope))
 const when=()=>st.days===1?date(base-day*st.offset):date(base-day*(st.offset+st.days-1))+' 至 '+date(base-day*st.offset).slice(5)
 function tree(q=''){
@@ -26,10 +26,11 @@ function tree(q=''){
 function shell(){
  const [title,g]=pages[st.page],compact=document.body.classList.contains('os-compact')
  document.title=title+' · '+domain(scope)+' · GTM 中台'
- side.innerHTML=`<div class="os-brand-row"><a class="os-brand" data-act="go:overview" href="#overview"><img src="${mascot}" alt=""><span>GTM <b>中台</b></span></a>${ib('mini',compact?'PanelLeftOpen':'PanelLeftClose',compact?'展开侧栏':'收起侧栏','os-icon os-compact-toggle')}${ib('menu','X','关闭导航','os-icon os-close')}</div>
+ side.innerHTML=`<div class="os-brand-row"><a class="os-brand" data-act="go:overview" href="#overview"><img data-illustration="mascot" alt=""><span>GTM <b>中台</b></span></a>${ib('mini',compact?'PanelLeftOpen':'PanelLeftClose',compact?'展开侧栏':'收起侧栏','os-icon os-compact-toggle')}${ib('menu','X','关闭导航','os-icon os-close')}</div>
  <button class="os-scope" data-act="switch" title="切换站点"><span class="os-scope-icon">${icon('Globe')}</span><span><strong>${siteName()}</strong><small>${scope==='all'?sites.length+' 个站点':esc(site(scope).name)}</small></span>${icon('ChevronsUpDown',15)}</button>
  <div class="os-nav-search">${icon('Search',15)}<input type="search" id="navq" aria-label="搜索导航" placeholder="搜索导航"><kbd>/</kbd></div>${ib('findnav','Search','搜索导航','os-compact-search os-icon')}<nav class="os-tree"></nav>
  <div class="os-rail-foot"><span class="os-indicator"></span><span>${pilot?'官网实测数据':'本地实测数据'}</span>${ib('help','CircleHelp','使用说明','os-icon push')}</div>`
+ if(!pilot||historyReady)loadReportArtwork(side)
  folded.delete(g);tree()
  const shortcut=st.page==='overview'?btn('go:nx-materials','<span>N+X 材料管理</span>'+icon('ArrowRight',14),'btn os-materials-shortcut','Files'):''
  $('#top').innerHTML=`${ib('menu','Menu','打开导航','os-icon os-menu')}<div class="os-crumb"><span>GTM 中台</span>${icon('ChevronRight',14)}<span>${groups[g][0]}</span>${icon('ChevronRight',14)}<strong>${title}</strong></div><div class="os-tools">${shortcut}<button class="topscope flex" data-act="switch">${icon('Globe',15)}<span>${siteName()}</span>${icon('ChevronDown',13)}</button>${ib('search','Search','全局搜索')}${ib('help','CircleHelp','使用说明','os-icon desktop')}<button class="os-account" data-act="account"><span class="os-avatar">${pilot?"运":"本"}</span><span class="os-identity"><strong>${pilot?"运营":"本机"}</strong><small>中台管理员</small></span></button></div>`
@@ -65,4 +66,21 @@ function filters(){
  if(k==='audience')return `<div class="filters"><label class="ip">${icon('Search',16)}<input id="q" type="search" value="${q}" placeholder="搜索访客编号" aria-label="搜索访客编号"></label>${select('segment','全部身份轨迹',Metrics.visitorLabels)}${btn('reset','重置','link','RefreshCw')}</div>`
  let extra=(f.nxBucket?btn('clear:nxBucket','本次发布的行为'+icon('X',12),'tagbtn'):'')+Object.entries({browser:'访客',started:'本期新开始',point:'所选控件',material:'所选资料版本',stable:'稳定活跃账号',signed:'本期登录账号',hour:'两小时起点',uid:'用户',target:'入口',webpage:'页面入口',sid:'访问',flow:'预约流程',result:'结果',version:'版本'}).filter(([key])=>f[key]).map(([key,t])=>btn('clear:'+key,t+(['point','material','started','stable','signed'].includes(key)?'':(' · '+esc(f[key])))+icon('X',12),'tagbtn')).join('')
  return `<div class="filters"><label class="ip">${icon('Search',16)}<input type="search" id="q" aria-label="搜索记录" value="${q}" placeholder="${p?(st.metric?'搜索页面名称':'搜索埋点名称'):l?'线索编号、用户、产品':u?(pilot?'用户编号、手机尾号':'账号编号、手机号、单位'):'访问编号、用户、产品'}"></label>${(scope==='all'?select('s','全部站点',sites.map(s=>[s.id,s.host])):'')+(!p?select('r','全部身份',roles.map((x,i)=>[i,x]).filter(([i])=>l?[1,2].includes(i):!u||i)): '')+(!u?select('p','产品或页面',opts(uniq((p?points:events).map(e=>e.v.p)))):'')+(pilot&&e?select('asset','全部资料',Object.entries(assetTitles)):'')+(v?select('ch','进入方式',opts(uniq(rows.map(v=>v.ch)))):e?select('type','全部行为',types):l?select('level','意向等级',levels)+select('status','跟进状态',statuses)+select('owner','负责人',owners):'')}${extra}${btn('reset','重置','link','RefreshCw')}</div>`
+}
+
+// Preserve the original PNGs. Fetch only the illustrations in use, after
+// the first report, without expanding the existing data/blob-only image policy.
+const reportArtwork=new Map()
+function loadReportArtwork(root=document){
+ for(const image of root.querySelectorAll('img[data-illustration]:not([src])')){
+   const name=image.dataset.illustration
+   if(!['mascot','emptyPic'].includes(name))continue
+   if(!reportArtwork.has(name)){
+     const load=fetch('live/'+name+'.png',{priority:'low',credentials:'omit'})
+       .then(r=>r.ok&&r.headers.get('content-type')?.startsWith('image/png')?r.blob():null)
+       .then(blob=>blob&&URL.createObjectURL(blob)).catch(()=>null)
+     reportArtwork.set(name,load)
+   }
+   reportArtwork.get(name).then(src=>{if(src&&image.isConnected)image.src=src})
+ }
 }

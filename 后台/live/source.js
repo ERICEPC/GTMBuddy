@@ -49,6 +49,7 @@ function toEvent(x){
 }
 const visitStarts=new Map()
 let periodEvents=[], traffic=[], audienceSummary, browserKey='', readUntil=0, loadingMore=false
+let historyReady=false
 const mine = e => !mineOnly || (e.raw.visitorKey ? !!browserKey && e.v.visitor===browserKey : !!currentBrowser && e.v.visitor===currentBrowser)
 const shown=e=>!['element_impression','view_active','view_end','auth_return'].includes(e.raw.name)
 function visitRows(a){
@@ -125,7 +126,35 @@ function siteList(){
 function switcher(){if(pilot)return navigate('sites');dialog('站点与环境',btn('go:sites','本地测试 · '+domain(),'found selected','Globe'))}
 function syncStatus(){
  const status=$('#syncStatus')
- if(status){status.textContent=online===null?'正在连接':online?'实时 · '+clock(Date.now()/1000+28800):'连接中断 · 重试';status.style.color=online===false?'#b42318':'#168055'}
+ if(!status)return
+ const pending=pilot&&(!historyReady||loadingMore)
+ status.textContent=online===false?'连接中断 · 重试':pending?'正在同步':online?'实时 · '+clock(readUntil||Date.now()/1000+28800):'正在连接'
+ status.style.color=online===false?'#b42318':'#168055'
+}
+// A full history page can exceed 800 KB. A slow but advancing download must not
+// restart from the same cursor. Abort only stalled transfers and never cache events.
+async function readEventBatch(url){
+ const controller=new AbortController()
+ let timer
+ function arm(){
+   clearTimeout(timer)
+   timer=setTimeout(()=>controller.abort(),pilot?30000:4500)
+ }
+ try{
+   arm()
+   const response=await fetch(url,{cache:'no-store',signal:controller.signal})
+   if(!response.ok)throw Error('event stream unavailable')
+   if(!pilot||!response.body?.getReader)return await response.json()
+   const reader=response.body.getReader(), decoder=new TextDecoder()
+   let text=''
+   while(true){
+     arm()
+     const {value,done}=await reader.read()
+     if(done)break
+     text+=decoder.decode(value,{stream:true})
+   }
+   return JSON.parse(text+decoder.decode())
+ }finally{clearTimeout(timer)}
 }
 let nxRevision = null
 const nxAvailable = () => nxRevision != null
@@ -135,16 +164,16 @@ async function syncLive(){
  const roster=memberPage()?syncDirectory():null
  try{
    if(pilot && currentBrowser!==browserId()){currentBrowser=browserId();browserKey='';changed=true}
-   const r=await fetch(api+'?after='+cursor+(pilot?'&edits='+editCursor:''),{cache:'no-store',signal:AbortSignal.timeout(4500)})
-   if(!r.ok)throw Error()
-   const data=await r.json()
+   const data=await readEventBatch(api+'?after='+cursor+(pilot?'&edits='+editCursor:''))
+   if(!Array.isArray(data.events))throw Error('invalid event batch')
+   if(pilot&&data.more&&!(data.cursor>cursor||data.editCursor>editCursor))throw Error('stalled cursor')
    if(pilot){
      if(data.env!=='production')throw Error()
      const revision = data.nxRevision ?? null
      if(revision!==nxRevision && cursor){
        // Re-read immutable events against newly arrived dimensions without appending duplicates.
        nxRevision=revision
-       raw=[];traffic=[];projectedLength=0;cursor=0;visitStarts.clear()
+       raw=[];traffic=[];projectedLength=0;cursor=0;historyReady=false;visitStarts.clear()
        if(typeof nxReport!=='undefined')nxReport.reset()
        changed=true
        setTimeout(syncLive,0)
@@ -156,14 +185,13 @@ async function syncLive(){
      fullSite=data.allPages===true
      if(browserKey!==(data.browserKey||'')){browserKey=data.browserKey||'';changed=true}
      if(loadingMore!==!!data.more){loadingMore=!!data.more;changed=true}
-     readUntil=(data.now||Date.now())/1000+28800
+     if(!loadingMore)readUntil=(data.now||Date.now())/1000+28800
      meters=data.metrics
      if(data.edits?.length){
        data.edits.forEach(applyEdit)
        editCursor=data.editCursor
        changed=true
      }
-     if(data.more)setTimeout(syncLive,0)
    }else if(data.env!=='local')throw Error()
    if(online!==true)changed=true
    online=true
@@ -182,12 +210,25 @@ async function syncLive(){
      changed=true
    }
    if(!loadingMore && raw.length!==projectedLength)rebuildTraffic()
+   if(pilot&&!loadingMore&&!historyReady){historyReady=true;changed=true}
    const today=Math.floor(((data.now||Date.now())/1000+28800)/day)*day
    if(today!==base){base=today;changed=true}
  }catch{if(online!==false)changed=true;online=false}
  finally{await roster;syncing=false}
- if(changed&&!metricHelpOpen()&&!modal.open&&!main.inert&&!document.activeElement.closest('input,textarea,select')){
+ if(pilot&&online&&loadingMore)setTimeout(syncLive,0)
+ // A hovered definition must not freeze the startup panel on a stale retry message.
+ const pending=$('.report-pending')
+ if(changed&&(!metricHelpOpen()||pending)&&!modal.open&&!main.inert&&!document.activeElement.closest('input,textarea,select')){
+   const restore=pending&&pinnedMetric&&activeMetric?.dataset.definition
+   const focused=restore&&document.activeElement===activeMetric
    changed=false;aggregate();render()
+   if(restore){
+     const next=[...document.querySelectorAll('.metric-help')].find(b=>b.dataset.definition===restore)
+     if(next){
+       if(focused)next.focus({preventScroll:true})
+       openMetricHelp(next,true)
+     }
+   }
  }
  syncStatus()
 }
