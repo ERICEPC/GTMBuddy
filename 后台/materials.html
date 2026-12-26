@@ -364,6 +364,12 @@ tr:hover .case-link svg,.case-link:focus-visible svg{opacity:1}
 .nx-note{min-height:20px;margin:10px 0;font-size:13px;color:var(--hint);overflow-wrap:anywhere}
 .nx-note.error{color:#a33a3a}
 .nx-preview{display:inline-flex;margin-top:10px}
+.nx-current{display:flex;flex-wrap:wrap;gap:6px 14px;padding:9px 12px;border-radius:8px;background:var(--soft);font-size:13px;overflow-wrap:anywhere}
+.nx-approval{display:grid;gap:8px;justify-items:start;margin:0 0 12px;padding:10px;border:1px solid #dce4ef;border-radius:8px}
+.nx-approval label,.nx-decision label{font-size:13px}
+.nx-decision{display:flex;gap:8px;align-items:flex-end}
+.nx-decision label{display:grid;gap:4px;flex:1;min-width:0}
+.nx-decision textarea{box-sizing:border-box;width:100%;resize:vertical}
 @media(max-width:840px){.inventory td.case-title{padding-right:101px}.nx-line{flex-wrap:wrap}}
 @media(max-width:530px){#nx-work{padding:15px}.nx-input,.nx-intake>.nx-input:last-child{grid-template-columns:1fr 1fr}.nx-input label:first-child{grid-column:1/-1}}
 </style></head>
@@ -774,7 +780,7 @@ function selectVersion(index,focus=true){
  panel.innerHTML=current+view+(historyEntries.length?'<h3>历史版本</h3>'+historyEntries.map(versionEntry).join(''):'')
   +(sourceEntries.length?'<h3>来源记录</h3>'+sourceEntries.map(versionEntry).join(''):'')
   +(!historyEntries.length&&!sourceEntries.length?'<p class="version-message">暂无公开的历史或来源记录。</p>':'');
- if(versionRow.id==='01'&&embeddedInGtm)panel.insertAdjacentHTML('afterbegin',nxEntry());
+ if(embeddedInGtm)panel.insertAdjacentHTML('afterbegin',nxEntry(versionRow.id));
  if(focus)tabs[index].focus({preventScroll:true});
  nxLoadHistory(index);
 }
@@ -864,7 +870,7 @@ function renderTable(restore=false){
    :r.assets.map((_,i)=>versionCell(r,i)).join('');
   return `<tr><td class="case-num">${local?esc(r.original||'新增'):esc(r.id)}</td><td class="case-title">${head}</td>
   <td class="case-ind"><span>${industry}</span><small>${scene}</small></td>${cells}
-  <td class="operate"><button class="edit" data-a="update:${esc(r.id)}" aria-label="更新演示 · ${title}">${ic('edit')}更新演示</button>${!local&&r.id==='01'&&embeddedInGtm?nxEntry():''}</td></tr>`
+  <td class="operate"><button class="edit" data-a="update:${esc(r.id)}" aria-label="更新演示 · ${title}">${ic('edit')}更新演示</button>${!local&&embeddedInGtm?nxEntry(r.id):''}</td></tr>`
  }).join('');
  $('nothing').hidden=!!items.length;
  $('empty-title').textContent=!hasSnapshot&&!local?'暂无官网版本快照':'没有匹配的案例';
@@ -948,14 +954,19 @@ const nxWork=$('nx-work'),nxNames={...Object.fromEntries(materialKinds.map((kind
 const nxAccept={onepage:'.jpg,.jpeg,.png',pdf:'.pdf',video:'.mp4',demo:'.zip',pack:'.zip'};
 const nxUuid='[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}';
 const nxTaskPattern=new RegExp('^t_'+nxUuid+'$'),nxPreviewPattern=new RegExp('^p_'+nxUuid+'$');
-const nxArchive=new Map(),nxPicked=new Set();
-let nxCapabilities=null,nxUploads=[],nxTimer,nxBusy=false,nxRefreshing=false,nxActiveTask=null;
+const nxArchive=new Map(),nxSelections=new Map(),nxRecentTask=new Map();
+const nxCaseId=value=>typeof value==='string'&&/^\d{2}$/.test(value);
+const nxRecordCase=item=>item&&(Object.hasOwn(item,'case_id')?item.case_id:'01');
+let nxCapabilities=null,nxModel=null,nxChecking=false;
+const nxCanOpen=caseId=>nxCapabilities?.case_ids.includes(caseId)&&
+ ['upload','review','confirm','publish'].some(role=>nxCapabilities[role]===true);
+const nxIsCurrent=model=>nxWork.open&&model===nxModel;
 
 function nxCall(op,params={}){
  const channel=new MessageChannel();
  return new Promise((resolve,reject)=>{
   const finish=(callback,value)=>{clearTimeout(timer);channel.port1.close();callback(value)};
-  const timer=setTimeout(()=>finish(reject,Error('请求超时，请重试。')),op==='upload'||op==='inspect'?595000:22000);
+  const timer=setTimeout(()=>finish(reject,Error('请求超时，请重试。')),['upload','inspect','publish'].includes(op)?615000:44000);
   channel.port1.onmessage=({data})=>{
    const {status,body}=data||{};
    if(status>=200&&status<300&&body&&typeof body==='object')finish(resolve,body);
@@ -966,10 +977,12 @@ function nxCall(op,params={}){
   catch{finish(reject,Error('请在 GTM 中台内打开材料清单。'))}
  });
 }
-function nxEntry(){
- if(nxCapabilities?.upload||nxCapabilities?.review)
-  return '<button class="edit nx-real" type="button" data-nx="open">01 正式验收</button>';
- return '<button class="text nx-check" type="button" data-nx="check">检查 01 操作权限</button>';
+function nxEntry(caseId){
+ const attr=`type="button" data-nx-case="${esc(caseId)}"`;
+ if(nxCanOpen(caseId))
+  return `<button class="edit nx-real" ${attr} data-nx="open">${esc(caseId)} 正式验收</button>`;
+ if(nxCapabilities?.case_ids.length&&!nxCapabilities.case_ids.includes(caseId))return '';
+ return `<button class="text nx-check" ${attr} data-nx="check">检查 ${esc(caseId)} 操作权限</button>`;
 }
 const nxDay=value=>typeof value==='string'?publicDate(value.slice(0,10)):null;
 function nxHistoryEntries(row,index){
@@ -998,12 +1011,16 @@ async function nxLoadHistory(index){
  }catch{nxArchive.delete(key)}
 }
 async function nxCheck(button){
+ if(nxChecking)return;
+ nxChecking=true;
+ const caseId=button.dataset.nxCase;
  const active=document.activeElement===button;
  button.disabled=true;button.textContent='正在检查…';
  try{
   const {items,capabilities}=await nxCall('catalog');
   if(!Array.isArray(items)||!capabilities||typeof capabilities.upload!=='boolean'||typeof capabilities.review!=='boolean')throw Error('无法读取操作权限。');
-  nxCapabilities=capabilities;
+  const cases=Object.hasOwn(capabilities,'case_ids')?capabilities.case_ids:['01'];
+  nxCapabilities={...capabilities,case_ids:Array.isArray(cases)&&cases.every(nxCaseId)?[...new Set(cases)]:[]};
   const live=new Map(items.map(r=>[r.case_id+':'+r.kind,r]));
   // Keep the signed fallback intact on partial/unavailable API responses.
   if(official.length && live.size===official.length*4 && official.every(row=>materialKinds.every(kind=>
@@ -1032,13 +1049,13 @@ async function nxCheck(button){
    const index=Number(versionModal.querySelector('[aria-selected="true"]').dataset.versionTab);
    nxLoadHistory(index);
   }
-  if(capabilities.upload||capabilities.review){
-   for(const element of document.querySelectorAll('[data-nx=check]'))element.outerHTML=nxEntry();
-   if(active&&(document.activeElement===button||document.activeElement===document.body))
-    (versionModal.open?versionModal:app).querySelector('[data-nx=open]')?.focus({preventScroll:true});
+  for(const element of document.querySelectorAll('[data-nx-case]'))element.outerHTML=nxEntry(element.dataset.nxCase);
+  const controls=versionModal.open?versionModal:app;
+  const target=[...controls.querySelectorAll('[data-nx-case]')].find(el=>el.dataset.nxCase===caseId);
+  if(nxCanOpen(caseId)){
+   if(active&&(document.activeElement===button||document.activeElement===document.body))target?.focus({preventScroll:true});
    return;
   }
-  const target=(versionModal.open?versionModal:app).querySelector('[data-nx=check]');
   if(target)target.textContent='当前只读 · 重新检查';
  }catch(error){
   button.textContent='重试权限检查';button.title=error.message;
@@ -1046,13 +1063,17 @@ async function nxCheck(button){
    if(button.nextElementSibling?.matches('.nx-note'))button.nextElementSibling.remove();
    button.insertAdjacentHTML('afterend',`<p class="nx-note error" role="status">${esc(error.message)}</p>`);
   }else warn(error.message);
- }finally{button.disabled=false;document.querySelectorAll('[data-nx=check]').forEach(el=>{el.disabled=false})}
+ }finally{nxChecking=false;button.disabled=false}
 }
-function nxOpen(){
- if(nxWork.open||!(nxCapabilities?.upload||nxCapabilities?.review))return;
+function nxOpen(caseId,opener){
+ const row=byId(caseId);
+ if(nxWork.open||!nxCanOpen(caseId)||!row||row.local)return;
+ const model={caseId,row,uploads:[],picked:nxSelections.get(caseId)||new Set(),task:null};
+ nxSelections.set(caseId,model.picked);nxModel=model;
  const canUpload=nxCapabilities.upload;
- nxWork.innerHTML=`<div class="row version-head"><h2 id="nx-work-title">01 · 官网材料验收</h2><button class="plain" type="button" data-nx="close">${ic('close')}关闭</button></div>
-  <p class="version-message">本区域使用正式材料服务，验收止于预发布。</p>
+ nxWork.innerHTML=`<div class="row version-head"><h2 id="nx-work-title">${esc(caseId)} · ${esc(row.meta.name)} · 官网材料验收</h2><button class="plain" type="button" data-nx="close">${ic('close')}关闭</button></div>
+  <p class="version-message">正式材料服务 · 暂存、核验和预发布均保留官网现版。</p>
+  <div class="nx-current" aria-label="官网现版">${row.assets.map((asset,i)=>`<span><b>${materialLabels[i]}</b> ${esc(statusText(row,i))}</span>`).join('')}</div>
   ${canUpload?`<details open class="nx-section"><summary>暂存原件</summary>
     <p class="nx-note">任选单件或上传带清单的规范 ZIP。来源日期不明可留空。</p>
     <div class="nx-intake">${[...materialKinds,'pack'].map(kind=>`<div class="nx-input" data-intake="${kind}">
@@ -1062,10 +1083,14 @@ function nxOpen(){
     <section class="nx-section"><h3>选择已暂存材料</h3><div id="nx-uploads"></div>
     <button type="button" class="primary" data-nx="submit">提交核验</button></section>
     <section class="nx-section"><h3>后台核验</h3><div id="nx-jobs"></div></section>`:''}
-  <section class="nx-section"><div class="row"><h3>01 任务</h3><button class="text" type="button" data-nx="refresh">刷新任务</button></div>
+  <section class="nx-section"><div class="row"><h3>${esc(caseId)} 任务</h3><button class="text" type="button" data-nx="refresh">刷新任务</button></div>
    <div id="nx-tasks"></div><div id="nx-task"></div></section><p class="nx-note" id="nx-note" role="status"></p>`;
- nxActiveTask=null;
- nxWork.showModal();nxRefresh();
+ nxWork.showModal();
+ if(canUpload&&versionModal.contains(opener)){
+  const index=Number(versionModal.querySelector('[aria-selected="true"]')?.dataset.versionTab);
+  if(materialKinds[index])nxWork.querySelector('[data-intake="'+materialKinds[index]+'"] input[type=file]')?.focus();
+ }
+ nxRefresh(model,true);
 }
 function nxNote(text,error=false){
  const note=$('nx-note');
@@ -1075,68 +1100,101 @@ function nxVersionFrom(name){
  const stem=name.replace(/\.[^.]+$/,'');
  return [...new Set([...stem.matchAll(/(?:^|[^a-z\d])(v\d+(?:\.\d+){0,7}(?:[-._](?!v\d)[a-z][a-z\d]*)?)(?=$|[^a-z\d])/gi)].map(match=>match[1].toLowerCase()))];
 }
-function nxSetPicked(item,checked){
- if(!checked){nxPicked.delete(item.upload_id);return}
- for(const old of nxUploads){
-  if(old.kind===item.kind||old.kind==='pack'||item.kind==='pack')nxPicked.delete(old.upload_id);
+function nxSetPicked(model,item,checked){
+ if(!checked){model.picked.delete(item.upload_id);return}
+ for(const old of model.uploads){
+  if(old.kind===item.kind||old.kind==='pack'||item.kind==='pack')model.picked.delete(old.upload_id);
  }
- nxPicked.add(item.upload_id);
+ model.picked.add(item.upload_id);
 }
-function nxDrawUploads(){
- if(!$('nx-uploads'))return;
- $('nx-uploads').innerHTML=nxUploads.map(item=>`<div class="nx-line"><label>
-  <input type="checkbox" data-nx-upload-id="${esc(item.upload_id)}" ${nxPicked.has(item.upload_id)?'checked':''}>
+function nxDrawUploads(model){
+ if(!nxIsCurrent(model)||!$('nx-uploads'))return;
+ nxList('nx-uploads',model.uploads.map(item=>`<div class="nx-line"><label>
+  <input type="checkbox" data-nx-upload-id="${esc(item.upload_id)}" ${model.picked.has(item.upload_id)?'checked':''}>
   ${esc(nxNames[item.kind])} · ${esc(item.file)}${item.version?' · '+esc(item.version):''}${item.sourceDate?' · '+esc(item.sourceDate):''}</label></div>`).join('')
-  ||'<p class="version-message">暂无已暂存原件。</p>';
+  ||'<p class="version-message">暂无已暂存原件。</p>');
 }
 const nxTaskLabels={draft:'差异已核验',unchanged:'同版核验',conflict:'存在冲突',frozen:'已冻结',confirmed:'已确认',rejected:'已退回',published:'历史发布记录',failed:'处理失败'};
-function nxTaskView(task){
- if(task?.case_id!=='01'||!nxTaskPattern.test(task.task_id)||!$('nx-task'))return;
- nxActiveTask=task.task_id;
+function nxTaskView(model,task){
+ if(!nxIsCurrent(model))return;
+ if(nxRecordCase(task)!==model.caseId||!nxTaskPattern.test(task?.task_id))throw Error('无法核对任务与案例的归属。');
+ model.task=task;nxRecentTask.set(model.caseId,task.task_id);
  const changed=Array.isArray(task.items)&&task.items.some(item=>item.diff==='changed');
- const preview=typeof task.preview_id==='string'&&nxPreviewPattern.test(task.preview_id)&&
-  (task.status==='frozen'||(task.status==='unchanged'&&task.inspection===true))&&
+ const preview=nxPreviewPattern.test(task.preview_id)&&
+  (['frozen','confirmed'].includes(task.status)||(task.status==='unchanged'&&task.inspection===true))&&
   (!task.expires_at||Date.parse(task.expires_at)>Date.now());
- const review=nxCapabilities.review;
+ const {review,confirm,publish}=nxCapabilities;
+ const canView=review||confirm===true||publish===true;
+ const pinned=nxPreviewPattern.test(task.preview_id)&&/^[a-f0-9]{64}$/.test(task.digest);
+ const decisions=confirm===true&&task.status==='frozen';
  $('nx-task').innerHTML=`<div class="nx-section"><h3>${esc(nxTaskLabels[task.status]||'状态待核')}</h3>
-  <p class="nx-note">任务编号 ${esc(task.task_id)}</p>
-  ${Array.isArray(task.items)?task.items.map(item=>`<p class="version-message">${esc(nxNames[item.kind]||'材料')} · ${esc(item.source_version||'版号待核')} · ${esc(nxDay(item.source_date)||'来源日期待核')} · ${esc({changed:'变更',same:'同版',conflict:'冲突'}[item.diff]||'待核')}</p>`).join(''):''}
+  <p class="nx-note">任务编号 ${esc(task.task_id)}${task.status==='published'?'':' · 未替换官网材料'}</p>
+  ${Array.isArray(task.items)?task.items.map(item=>{
+   const index=materialKinds.indexOf(item.kind);
+   const current=index<0?'待核':statusText(model.row,index);
+   return `<p class="version-message"><b>${esc(nxNames[item.kind]||'材料')}</b> · 官网现版 ${esc(current)} → 候选 ${esc(item.source_version||'版号待核')} · ${esc(nxDay(item.source_date)||'来源日期待核')} · ${esc({changed:'变更',same:'同版',conflict:'冲突'}[item.diff]||'待核')}</p>`;
+  }).join(''):''}
   ${task.status==='conflict'?'<p class="nx-note error">存在冲突，请核对原件和原始版号。</p>':''}
   ${!review&&['draft','unchanged'].includes(task.status)?'<p class="nx-note">可将任务编号交给复核员，在同一入口验收。</p>':''}
   ${review&&task.status==='unchanged'&&!preview?'<button type="button" class="primary" data-nx="inspect">生成同版只读检查</button>':''}
   ${review&&task.status==='draft'&&changed?'<button type="button" class="primary" data-nx="freeze">冻结差异预发布</button>':''}
-  ${review&&preview?`<a class="action ghost nx-preview" href="/?nx_preview=${esc(task.preview_id)}#/solutions/01" target="_blank" rel="noopener noreferrer">打开官网预发布</a>`:''}</div>`;
+  ${canView&&preview?`<a class="action ghost nx-preview" href="/?nx_preview=${esc(task.preview_id)}#/solutions/${esc(model.caseId)}" target="_blank" rel="noopener noreferrer">打开官网预发布</a>`:''}
+  ${decisions?`<div class="nx-section">
+   ${preview&&pinned?`<fieldset class="nx-approval"><legend>确认本次预发布</legend>
+    <label><input type="checkbox" data-nx-approval="business"> 业务表述已核对</label>
+    <label><input type="checkbox" data-nx-approval="authorization"> 使用授权已核对</label>
+    <label><input type="checkbox" data-nx-approval="redaction"> 脱敏已核对</label>
+    <button class="primary" type="button" data-nx="confirm" disabled>确认预发布</button>
+   </fieldset>`:'<p class="nx-note">预发布已过期或缺少核对凭证，请刷新任务。</p>'}
+   <div class="nx-decision"><label>退回原因<textarea rows="2" maxlength="256" id="nx-reject-reason"></textarea></label>
+   <button class="text" type="button" data-nx="reject" disabled>退回任务</button></div>
+  </div>`:''}
+  ${publish===true&&task.status==='confirmed'&&pinned?'<button type="button" class="primary" data-nx="publish">发布已确认版本</button>':''}</div>`;
 }
-async function nxRefresh(){
- if(!nxWork.open||nxRefreshing)return;
- clearTimeout(nxTimer);nxRefreshing=true;
+function nxList(id,markup){
+ const element=$(id);
+ if(!element||element.dataset.rendered===markup)return;
+ element.innerHTML=markup;element.dataset.rendered=markup;
+}
+async function nxRefresh(model,restore=false){
+ if(!nxIsCurrent(model)||model.refreshing)return;
+ clearTimeout(model.timer);model.refreshing=true;
+ const previousTask=model.task;
  const operations=nxCapabilities.upload?['tasks','jobs','uploads']:['tasks'];
  try{
-  const results=await Promise.allSettled(operations.map(op=>nxCall(op)));
-  if(!nxWork.open)return;
+  const results=await Promise.allSettled(operations.map(op=>nxCall(op,{caseId:model.caseId})));
+  if(!nxIsCurrent(model))return;
   const lists=Object.fromEntries(results.flatMap((result,i)=>result.status==='fulfilled'&&Array.isArray(result.value.items)?[[operations[i],result.value.items]]:[]));
   if(lists.tasks){
-   const tasks=lists.tasks.filter(task=>task?.case_id==='01'&&nxTaskPattern.test(task.task_id)).sort((a,b)=>String(b.created_at).localeCompare(String(a.created_at)));
-   $('nx-tasks').innerHTML=tasks.map(task=>`<div class="nx-line"><span>${esc(nxTaskLabels[task.status]||'状态待核')} · ${esc(nxDay(task.created_at)||'日期待核')} · ${esc(task.task_id)}</span><button class="text" type="button" data-nx="task" data-id="${esc(task.task_id)}">查看任务</button></div>`).join('')
-    ||'<p class="version-message">暂无可查看的任务。</p>';
+   const tasks=lists.tasks.filter(task=>nxRecordCase(task)===model.caseId&&nxTaskPattern.test(task.task_id)).sort((a,b)=>String(b.created_at).localeCompare(String(a.created_at)));
+   nxList('nx-tasks',tasks.map(task=>`<div class="nx-line"><span>${esc(nxTaskLabels[task.status]||'状态待核')} · ${esc(nxDay(task.created_at)||'日期待核')} · ${esc(task.task_id)}</span><button class="text" type="button" data-nx="task" data-id="${esc(task.task_id)}">查看任务</button></div>`).join('')
+    ||'<p class="version-message">暂无可查看的任务。</p>');
+   if(restore&&model.task===previousTask){
+    const remembered=nxRecentTask.get(model.caseId);
+    const task=tasks.find(item=>item.task_id===remembered)||(!model.task&&tasks[0]);
+    if(task)nxTaskView(model,task);
+   }
   }
   if(lists.uploads){
-   nxUploads=lists.uploads.filter(item=>item&&typeof item.upload_id==='string'&&Object.hasOwn(nxAccept,item.kind));
-   for(const id of nxPicked)if(!nxUploads.some(item=>item.upload_id===id))nxPicked.delete(id);
-   nxDrawUploads();
+   model.uploads=lists.uploads.filter(item=>nxRecordCase(item)===model.caseId&&typeof item.upload_id==='string'&&Object.hasOwn(nxAccept,item.kind));
+   for(const id of model.picked)if(!model.uploads.some(item=>item.upload_id===id))model.picked.delete(id);
+   nxDrawUploads(model);
   }
   if(lists.jobs){
-   const jobs=lists.jobs.filter(job=>job&&/^[a-f0-9]{64}$/.test(job.job_id)).reverse();
-   $('nx-jobs').innerHTML=jobs.map(job=>`<div class="nx-line"><span>${esc({queued:'排队中',processing:'核验中',ready:'核验完成',failed:'核验失败'}[job.status]||'状态待核')} · ${esc((Array.isArray(job.selected)?job.selected:[]).map(kind=>nxNames[kind]||'').join('、'))}
+   const jobs=lists.jobs.filter(job=>nxRecordCase(job)===model.caseId&&/^[a-f0-9]{64}$/.test(job.job_id)).reverse();
+   nxList('nx-jobs',jobs.map(job=>`<div class="nx-line"><span>${esc({queued:'排队中',processing:'核验中',ready:'核验完成',failed:'核验失败'}[job.status]||'状态待核')} · ${esc((Array.isArray(job.selected)?job.selected:[]).map(kind=>nxNames[kind]||'').join('、'))}
     ${job.error?' · '+esc(job.error):''}</span>${job.status==='failed'?`<button class="text" type="button" data-nx="retry" data-id="${esc(job.job_id)}">重试核验</button>`:
     job.status==='ready'&&nxTaskPattern.test(job.task_id)?`<button class="text" type="button" data-nx="task" data-id="${esc(job.task_id)}">查看结果</button>`:''}</div>`).join('')
-    ||'<p class="version-message">暂无核验记录。</p>';
-   if(jobs.some(job=>['queued','processing'].includes(job.status)))nxTimer=setTimeout(nxRefresh,2500);
+    ||'<p class="version-message">暂无核验记录。</p>');
+   if(jobs.some(job=>['queued','processing'].includes(job.status))){
+    const poll=()=>{if(nxIsCurrent(model)){if(model.busy)model.timer=setTimeout(poll,2500);else nxRefresh(model)}};
+    model.timer=setTimeout(poll,2500);
+   }
   }
   if(results.some(result=>result.status==='rejected'))nxNote('部分记录暂时无法读取，请刷新任务。',true);
- }finally{nxRefreshing=false}
+ }finally{model.refreshing=false}
 }
-async function nxUpload(row){
+async function nxUpload(model,row){
  const input=row.querySelector('[type=file]'),file=input.files[0],kind=row.dataset.intake,feedback=row.querySelector('output');
  if(!file)throw Error('请选择原件。');
  if(!nxAccept[kind].split(',').some(suffix=>file.name.toLowerCase().endsWith(suffix)))throw Error('文件扩展名与所选材料类型不符。');
@@ -1149,56 +1207,90 @@ async function nxUpload(row){
  fields.forEach(field=>{field.disabled=true});
  feedback.classList.remove('error');feedback.textContent='正在上传…';
  try{
-  const result=await nxCall('upload',{file,kind,version,date});
-  if(typeof result.upload_id!=='string'||result.kind!==kind)throw Error('服务未返回该材料的暂存编号。');
-  nxUploads=[result,...nxUploads.filter(item=>item.upload_id!==result.upload_id)];
-  nxSetPicked(result,true);nxDrawUploads();
+  const result=await nxCall('upload',{caseId:model.caseId,file,kind,version,date});
+  if(typeof result.upload_id!=='string'||result.kind!==kind||nxRecordCase(result)!==model.caseId)throw Error('服务未返回该案例的暂存编号。');
+  if(!nxIsCurrent(model))return;
+  model.uploads=[result,...model.uploads.filter(item=>item.upload_id!==result.upload_id)];
+  nxSetPicked(model,result,true);nxDrawUploads(model);
   feedback.textContent='已暂存。';input.value='';
  }catch(error){feedback.classList.add('error');feedback.textContent=error.message;throw error}
  finally{fields.forEach(field=>{field.disabled=false})}
 }
 async function nxAction(action,button){
- if(nxBusy||!nxWork.open)return;
- if(action==='refresh'){await nxRefresh();return}
- nxBusy=true;button.disabled=true;nxNote('');
+ const model=nxModel;
+ if(!model||model.busy||!nxIsCurrent(model))return;
+ if(action==='refresh'){await nxRefresh(model,true);return}
+ model.busy=true;button.disabled=true;nxNote('');
+ const call=(op,params={})=>nxCall(op,{...params,caseId:model.caseId});
+ const note=(text,error)=>{if(nxIsCurrent(model))nxNote(text,error)};
  try{
-  if(action==='upload')await nxUpload(button.closest('[data-intake]'));
+  if(action==='upload')await nxUpload(model,button.closest('[data-intake]'));
   if(action==='submit'){
-   const chosen=nxUploads.filter(item=>nxPicked.has(item.upload_id));
+   const chosen=model.uploads.filter(item=>model.picked.has(item.upload_id));
    if(!chosen.length)throw Error('请先选择暂存材料。');
    const selected=chosen.some(item=>item.kind==='pack')?materialKinds:chosen.map(item=>item.kind);
-   await nxCall('submit',{uploads:chosen.map(item=>item.upload_id),selected});
-   nxNote('已交后台核验，可关闭页面后回来续办。');await nxRefresh();
+   await call('submit',{uploads:chosen.map(item=>item.upload_id),selected});
+   note('已交后台核验，可关闭页面后回来续办。');await nxRefresh(model);
   }
-  if(action==='retry'){await nxCall('retry',{id:button.dataset.id});nxNote('已按原任务重新排队。');await nxRefresh()}
-  if(action==='task'){nxTaskView(await nxCall('task',{id:button.dataset.id}));nxNote('')}
-  if(action==='inspect'||action==='freeze'){nxTaskView(await nxCall(action,{id:nxActiveTask}));nxNote('预览已生成。')}
- }catch(error){nxNote(error.message,true)}
- finally{nxBusy=false;button.disabled=false}
+  if(action==='retry'){await call('retry',{id:button.dataset.id});note('已按原任务重新排队。');await nxRefresh(model)}
+  if(action==='task'){nxTaskView(model,await call('task',{id:button.dataset.id}));note('')}
+  if(action==='inspect'||action==='freeze'){
+   nxTaskView(model,await call(action,{id:model.task?.task_id}));note('预览已生成，官网仍使用现版。');
+  }
+  if(['confirm','reject','publish'].includes(action)){
+   const {task_id:id,status,preview_id,digest}=model.task||{};
+   if(action==='publish'){
+    if(nxCapabilities.publish!==true||status!=='confirmed')return;
+    nxTaskView(model,await call('publish',{id,preview_id,digest}));
+   }else{
+    if(nxCapabilities.confirm!==true||status!=='frozen')return;
+    if(action==='confirm'){
+     const approval=Object.fromEntries([...nxWork.querySelectorAll('[data-nx-approval]')].map(el=>[el.dataset.nxApproval,el.checked]));
+     if(!['business','authorization','redaction'].every(key=>approval[key]===true))throw Error('请先逐项核对业务、授权和脱敏。');
+     nxTaskView(model,await call('confirm',{id,preview_id,digest,approval}));
+    }else{
+     const reason=$('nx-reject-reason')?.value.trim();
+     if(!reason)throw Error('请填写退回原因。');
+     nxTaskView(model,await call('reject',{id,reason}));
+    }
+   }
+   await nxRefresh(model);
+  }
+ }catch(error){note(error.message,true)}
+ finally{model.busy=false;button.disabled=false; if(nxIsCurrent(model))nxDecisionButtons()}
 }
 document.addEventListener('click',event=>{
  const button=event.target.closest('[data-nx]');
  if(!button)return;
  const action=button.dataset.nx;
  if(action==='check')nxCheck(button);
- else if(action==='open')nxOpen();
+ else if(action==='open')nxOpen(button.dataset.nxCase,button);
  else if(action==='close')nxWork.close();
  else nxAction(action,button);
 });
 nxWork.addEventListener('change',event=>{
  const input=event.target;
+ const model=nxModel;
+ if(!model||!nxIsCurrent(model))return;
  if(input.matches('[type=file]')){
   const version=input.closest('[data-intake]').querySelector('[data-version]');
   const matches=nxVersionFrom(input.files[0]?.name||'');
   if(version)version.value=matches.length===1?matches[0]:'';
  }else if(input.matches('[data-nx-upload-id]')){
-  const item=nxUploads.find(upload=>upload.upload_id===input.dataset.nxUploadId);
+  const item=model.uploads.find(upload=>upload.upload_id===input.dataset.nxUploadId);
   if(!item)return;
-  nxSetPicked(item,input.checked);
-  for(const checkbox of nxWork.querySelectorAll('[data-nx-upload-id]'))checkbox.checked=nxPicked.has(checkbox.dataset.nxUploadId);
+  nxSetPicked(model,item,input.checked);
+  for(const checkbox of nxWork.querySelectorAll('[data-nx-upload-id]'))checkbox.checked=model.picked.has(checkbox.dataset.nxUploadId);
  }
 });
-nxWork.addEventListener('close',()=>clearTimeout(nxTimer));
+function nxDecisionButtons(){
+ const confirm=nxWork.querySelector('[data-nx=confirm]');
+ const reject=nxWork.querySelector('[data-nx=reject]');
+ if(confirm)confirm.disabled=nxModel.busy||[...nxWork.querySelectorAll('[data-nx-approval]')].some(box=>!box.checked);
+ if(reject)reject.disabled=nxModel.busy||!$('nx-reject-reason').value.trim();
+}
+nxWork.addEventListener('input',nxDecisionButtons);
+nxWork.addEventListener('close',()=>{if(!nxWork.open)clearTimeout(nxModel?.timer)});
 
 window.addEventListener('message',event=>{
  if(embeddedInGtm&&event.source===window.parent&&event.data==='gtm:open-materials-catalog'&&location.hash!=='#/materials'){

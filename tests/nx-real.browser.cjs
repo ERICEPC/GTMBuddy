@@ -59,6 +59,7 @@ test('formal catalog resumes 01 through the sandbox bridge and keeps role bounda
       if(path==='jobs'&&req.method==='GET')return send(res,200,{items:[goodJob,failedJob]})
       if(path==='uploads'&&req.method==='GET')return send(res,200,{items:uploads})
       const [group,id,action]=path.split('/')
+      if(group==='jobs'&&id&&req.method==='GET'&&id===failedJob.job_id)return send(res,200,failedJob)
       if(group==='tasks'&&id&&req.method==='GET'){
         const item=[same,changed,conflict].find(x=>x.task_id===id)
         return send(res,item?200:404,item||{})
