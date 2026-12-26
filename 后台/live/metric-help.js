@@ -199,7 +199,8 @@ function placeMetricHelp(){
 }
 function measurementNote(label,code){
   const s=audienceSummary
-  if(!s || loadingMore || !s.collection.startsWith('V1'))return ''
+  if(!historyReady)return '同步完成后，可在页面顶部核对采集版本。V1 数据无法补算 V2 新增的信号。'
+  if(!s || !s.collection.startsWith('V1'))return ''
   if(['平均活跃时长','前台活跃'].includes(label)||code==='view_active')
     return '本期含 V1 计时。鼠标移动、自动滚动或视频卡顿可能延长计时，无法还原实际阅读时间。'
   if(label==='持续浏览'||code==='content_engaged')
