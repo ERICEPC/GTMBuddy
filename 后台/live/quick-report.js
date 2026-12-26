@@ -6,6 +6,10 @@ const QuickReport=(()=>{
   let enabled=pilot&&!!seed, latest=null, pending=null, painted=null, lastKey='', request=0, drawer=0, traceRows=[], choices=null
   const cache=new Map()
   let early=null
+  // Hold only automatic polls. Manual retry, refocus and navigation stay immediate.
+  let misses=0, retryAt=0
+  const resetRetry=()=>{misses=retryAt=0}
+  const canPoll=()=>!retryAt||performance.now()>=retryAt
   const validNumber=v=>Number.isSafeInteger(v)&&v>=0
   const validCounts=(a,n)=>Array.isArray(a)&&a.length===n&&a.every(validNumber)
   const time=ms=>ms/1000+28800
@@ -158,7 +162,7 @@ const QuickReport=(()=>{
     if(!allowed())return false
     const id=key()
     if(early&&st.page==='overview'&&st.offset===0)st.trend=early.trend
-    if(id!==lastKey){lastKey=id;latest=cache.get(id);online=latest?true:null}
+    if(id!==lastKey){resetRetry();lastKey=id;latest=cache.get(id);online=latest?true:null}
     return latest?apply(latest):false
   }
   function refreshFilter(){
@@ -166,6 +170,7 @@ const QuickReport=(()=>{
   }
   function suspend(){
     if(!lastKey&&!pending)return
+    resetRetry()
     request++;drawer++;traceRows=[]
     lastKey='';pending=latest=painted=null
     online=null
@@ -256,18 +261,24 @@ const QuickReport=(()=>{
       for(const [name,frame] of cache)if(isDay(frame.now)!==isDay(value.now))cache.delete(name)
       if(cache.size>=10&&!cache.has(id))cache.delete(cache.keys().next().value)
       cache.set(id,value)
+      resetRetry()
       online=true
       if(painted?.revision===value.revision&&painted.directory===value.directory&&painted.edits===value.edits&&isDay(value.now)===base){
         latest=painted=value
         readUntil=time(value.now)
       }else{latest=value;redraw()}
-    }catch{
+    }catch(error){
       if(seq!==request||id!==key()||!allowed())return
       online=false
-      if(!painted){
-        // The old API remains a working fallback during independent server rollbacks.
+      // A dropped first request on a deep link is not evidence of an API rollback.
+      // Use the legacy feed only if the endpoint is explicitly unavailable.
+      if(!painted&&[404,405,410,501].includes(error?.status)){
         disable();aggregate();render();schedule()
-      }else if(prior?.revision)cache.delete(id)
+      }else{
+        if(prior?.revision)cache.delete(id)
+        misses=Math.min(misses+1,5)
+        retryAt=misses===1?0:performance.now()+Math.min(30000,1000*2**misses)
+      }
     }finally{
       if(seq===request){pending=null;syncStatus()}
     }
@@ -345,6 +356,6 @@ const QuickReport=(()=>{
     return {at:clock(time(view.now)),items:labels[st.page]}
   }
   return {get frame(){return painted},preview,get enabled(){return enabled},allowed,select,sync,suspend,disable,rendered,schedule,refreshFilter,openVisit,
-    get traceRows(){return traceRows},get choices(){return choices},lookup,openTrace,closeVisit(){drawer++;traceRows=[];choices=null},product}
+    canPoll,get traceRows(){return traceRows},get choices(){return choices},lookup,openTrace,closeVisit(){drawer++;traceRows=[];choices=null},product}
 })()
 const reportReady=()=>historyReady||!!QuickReport.frame

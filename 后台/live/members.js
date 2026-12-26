@@ -26,7 +26,13 @@ function mergeMembers(active,accounts,onlyDevice){
  return [...byId.values()].sort((a,b)=>newest(b)-newest(a))
 }
 
-async function syncDirectory(){
+let directoryPending=null
+function syncDirectory(){
+ // Routing or retrying while the directory is slow should join the same read.
+ if(!directoryPending)directoryPending=readDirectory().finally(()=>{directoryPending=null})
+ return directoryPending
+}
+async function readDirectory(){
  try{
   const r=await fetch(collector+'members?revision='+encodeURIComponent(directoryRevision),
     {cache:'no-store',signal:AbortSignal.timeout(30000)})

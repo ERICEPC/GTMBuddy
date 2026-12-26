@@ -180,4 +180,10 @@ new ResizeObserver(()=>draw()).observe(content)
 addEventListener('resize',()=>{if(innerWidth>800&&side.classList.contains('os-open'))menu(false)})
 addEventListener('popstate',route)
 history.scrollRestoration='manual'
-route();remember();syncLive();setInterval(syncLive,2000);document.addEventListener("visibilitychange",()=>{if(!document.hidden)syncLive()})
+route();remember();syncLive()
+setInterval(()=>{
+ if(!pilot||(!document.hidden&&QuickReport.canPoll()))syncLive()
+},2000)
+const resumeLive=()=>{if(!document.hidden)syncLive()}
+document.addEventListener('visibilitychange',resumeLive)
+addEventListener('online',resumeLive)

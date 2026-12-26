@@ -23,7 +23,7 @@ function pilotTools() {
   const version=reportReady()?'报表 V2 · 采集 '+audienceSummary.collection:'报表 V2'
   const progress=loadingMore&&!QuickReport.frame?' · 已读取 '+fmt(raw.length)+' 条事件'+(historyReady?'，显示上次完整结果':''):''
   return `<div class="pilot-strip"><div><strong>${scopeName()}</strong>
-    <span>${scopeLabel}</span><span>${version+progress}</span></div>
+    <span>${scopeLabel}</span><span>${version+progress}</span><span id="reportAsOf" role="status" hidden></span></div>
     <div class="flex">${btn('scopePilot', mineOnly ? '看全部访客' : '只看本机', 'btn sm')}
     ${openSite}</div></div>`
 }
