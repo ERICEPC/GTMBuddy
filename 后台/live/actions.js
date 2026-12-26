@@ -5,10 +5,12 @@ function route(){
  if(!site(scope)&&(scope!=='all'||sites.length===1))scope='main'
  let days=Number(q.get('d')),offset=Number(q.get('o'))
  st={...fresh(),page:Object.hasOwn(pages,page)?page:'overview',id:q.get('id')||'',days:days>=1&&days<=(pilot?60:30)&&Number.isInteger(days)?days:pilot?7:1,offset:offset>=0&&offset<=(pilot?59:29)&&Number.isInteger(offset)?offset:0}
+ if(st.page==='materials'&&/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$/.test(q.get('release')||''))
+   st.f.release=q.get('release')
  if(history.state?.state&&history.state.scope===scope)st=history.state.state
  aggregate();render(true);scrollTo(0,history.state?.y||0)
 }
-function url(){return '#'+st.page+'?'+new URLSearchParams({site:scope,d:st.days,o:st.offset,...(st.id?{id:st.id}:{})})}
+function url(){return '#'+st.page+'?'+new URLSearchParams({site:scope,d:st.days,o:st.offset,...(st.id?{id:st.id}:{}),...(st.page==='materials'&&st.f.release?{release:st.f.release}:{})})}
 function remember(y=scrollY){history.replaceState({state:st,scope,y,depth:history.state?.depth||0},'',url())}
 function navigate(page,f={},opt={}){
  if(!Object.hasOwn(pages,page))return

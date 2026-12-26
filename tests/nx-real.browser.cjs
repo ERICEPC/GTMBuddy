@@ -59,6 +59,7 @@ test('formal catalog resumes 01 through the sandbox bridge and keeps role bounda
       if(path==='jobs'&&req.method==='GET')return send(res,200,{items:[goodJob,failedJob]})
       if(path==='uploads'&&req.method==='GET')return send(res,200,{items:uploads})
       const [group,id,action]=path.split('/')
+      if(group==='jobs'&&id&&req.method==='GET'&&id===failedJob.job_id)return send(res,200,failedJob)
       if(group==='tasks'&&id&&req.method==='GET'){
         const item=[same,changed,conflict].find(x=>x.task_id===id)
         return send(res,item?200:404,item||{})
@@ -195,4 +196,51 @@ test('formal catalog resumes 01 through the sandbox bridge and keeps role bounda
   assert.ok(writes.includes('tasks/'+changed.task_id+'/freeze'))
   assert.equal(writes.some(path=>/confirm|publish/.test(path)),false)
   assert.deepEqual(errors,[])
+})
+
+test('review owner uses a top-level login, refreshes 01 and exits without exposing credentials to the frame', {timeout:30000}, async t => {
+  const {chromium}=require('playwright')
+  let signed=false, logoutCount=0
+  const app=createServer((req,res)=>{
+    const pathname=new URL(req.url,'http://localhost').pathname
+    if(pathname==='/gtm/live/')return send(res,200,`<!doctype html><header id="top"><div class="os-tools"><button class="os-account">运营</button></div></header>
+      <main><div></div></main><script src="nx-materials.js"></script>
+      <script>const main=document.querySelector('main');showMaterialsPanel(main,main.firstElementChild,true)</script>`,'text/html; charset=utf-8')
+    if(pathname==='/gtm/live/nx-materials.js')return send(res,200,js,'text/javascript; charset=utf-8')
+    if(pathname==='/gtm/live/materials.html'){
+      res.setHeader('Content-Security-Policy',`default-src 'none'; script-src 'sha256-${hash}'; style-src 'unsafe-inline'; img-src data: blob:; media-src blob:; frame-ancestors 'self'`)
+      return send(res,200,html,'text/html; charset=utf-8')
+    }
+    if(pathname==='/api/nx/review-session')return send(res,200,{enabled:true,authenticated:signed})
+    if(pathname==='/api/nx/auth/review'){
+      signed=true
+      res.writeHead(303,{Location:'/gtm/live/'}); return res.end()
+    }
+    if(pathname==='/api/nx/review-session/logout'&&req.method==='POST'){
+      signed=false;logoutCount++
+      return send(res,200,{ok:true})
+    }
+    if(pathname===prefix+'catalog'&&signed)return send(res,200,{
+      capabilities:{case_ids:['01'],environment:'production',upload:true,review:true,confirm:false,publish:false},items:[]
+    })
+    return send(res,401,{})
+  })
+  app.listen(0,'127.0.0.1')
+  await once(app,'listening')
+  const origin='http://127.0.0.1:'+app.address().port
+  t.after(()=>new Promise(resolve=>{app.close(resolve);app.closeAllConnections()}))
+  const browser=await chromium.launch({channel:'chrome'})
+  t.after(()=>browser.close())
+  const page=await browser.newPage()
+  await page.route('**/*',r=>new URL(r.request().url()).origin===origin?r.continue():r.abort())
+  await page.goto(origin+'/gtm/live/')
+  const login=page.getByRole('button',{name:'飞书管理员登录'})
+  await login.click()
+  const frame=page.frameLocator('iframe')
+  await frame.getByRole('button',{name:'01 正式验收',exact:true}).waitFor()
+  assert.equal(await frame.getByRole('button',{name:'02 正式验收'}).count(),0)
+  await page.getByRole('button',{name:'材料管理员 · 退出'}).click()
+  await login.waitFor()
+  assert.equal(logoutCount,1)
+  assert.equal(await frame.getByRole('button',{name:'01 正式验收',exact:true}).count(),0)
 })

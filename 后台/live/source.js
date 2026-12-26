@@ -199,8 +199,14 @@ async function syncLive(){
      if(pilot&&typeof nxReport!=='undefined')nxReport.reset()
      const incoming=data.events.map(toEvent)
      raw.push(...incoming)
-     if(!loadingMore)rebuildTraffic()
      cursor=data.cursor
+     changed=true
+   }
+   // Drop expired detail before calculating V2 visit starts. An equal-sized
+   // replacement still changes the traffic projection.
+   if(pilot&&Number.isSafeInteger(data.nxDetailSince)&&raw.some(event=>event.raw.at<data.nxDetailSince)){
+     raw=raw.filter(event=>event.raw.at>=data.nxDetailSince)
+     projectedLength=-1
      changed=true
    }
    if(!loadingMore && raw.length!==projectedLength)rebuildTraffic()

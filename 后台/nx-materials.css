@@ -36,3 +36,16 @@
   }
   .os-materials-shortcut svg:last-child { display: none; }
 }
+
+.os-tools .nx-owner-action {
+  flex: none;
+  margin-right: 0;
+  white-space: nowrap;
+}
+@media (max-width: 420px) {
+  .os-tools .nx-owner-action {
+    font-size: 12px;
+    padding: 4px 7px;
+    min-height: 32px;
+  }
+}
