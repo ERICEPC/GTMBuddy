@@ -58,7 +58,7 @@ function accountRows(list){
 function memberList(){
  const credentials=st.page==='accounts'
  const registered=users.filter(v=>v.kind==='registered').length
- const corporate=users.filter(v=>[2,3,4].includes(v.r)).length
+ const corporate=users.filter(v=>v.n&&v.stable&&[2,3,4].includes(v.r)).length
  const hint=mineOnly?'仅显示本机在所选日期有访问记录的账号。点击「看全部访客」查看官网注册名单。':
   credentials?'个人账号显示手机尾号和密码设置状态。企业账号由 Agent OS 管理。游客没有登录账号。':
   '官网注册账号按全量展示，访问记录按所选日期筛选。'
@@ -67,8 +67,8 @@ function memberList(){
  const actions=credentials?link('go:users','用户列表'):seg('roster',['全部用户','官网注册','本期活跃'],st.roster||0)
  return card(credentials?'登录账号与密码状态':'账号与访问','<div class="roster-info"><div class="metricline">'+
   info(mineOnly?'本机活跃的注册账号':'官网注册账号',directoryRevision?fmt(registered):'—')+
-  info('本期企业登录账号',online===true?fmt(corporate):'—')+
-  info('本期活跃用户',online===true?fmt((credentials?accountRows(users):users).filter(v=>v.n).length):'—')+
+  info('企业类活跃账号',online===true?fmt(corporate):'—')+
+  info('稳定活跃账号',online===true?fmt((credentials?accountRows(users):users).filter(v=>v.n&&v.stable).length):'—')+
   '</div><p class="roster-caption" role="status">'+esc(status)+'</p></div>'+
   filters()+'<div id="results"></div>',actions,'list roster')
 }
