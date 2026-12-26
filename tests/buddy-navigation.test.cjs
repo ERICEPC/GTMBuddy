@@ -14,11 +14,14 @@ function navigation(){
   vm.runInContext(read('live/shell.js'),ctx);
   return q=>{ctx.match=q;vm.runInContext('tree(match)',ctx);return menu.innerHTML;};
 }
-test('正式中台原有分组和入口保持顺序，问答位于内容管理的 N+X 后面',()=>{
+test('业务分析包含四个单行子项，内容和设置保留各自的链接',()=>{
   const tree=navigation(),html=tree('');
   assert.deepEqual(Array.from(html.matchAll(/data-act="fold:\d+" aria-expanded="true">([^<]+)</g),m=>m[1]),
-    ['内容管理','中台设置']);
-  assert.deepEqual(Array.from(html.matchAll(/<a class="work-link" aria-label="([^"]+)"/g),m=>m[1]),
+    ['业务分析','内容管理','中台设置']);
+  const business=html.split('aria-controls="os-leaves-3"')[0];
+  assert.match(business,/aria-controls="os-leaves-0".*?id="os-leaves-0" class="os-leaves work-links"/);
+  assert.doesNotMatch(business,/<small>|go:nx-materials|go:buddy-qa|go:sites/);
+  assert.deepEqual(Array.from(business.matchAll(/<a class="work-link" aria-label="([^"]+)"/g),m=>m[1]),
     ['访问概览','访客与账号','行为分析','线索转化']);
   assert.deepEqual(Array.from(html.matchAll(/<a title="([^"]+)"/g),m=>m[1]),[
     'N+X 材料管理','官网桌宠问答','站点管理'
@@ -28,6 +31,11 @@ test('正式中台原有分组和入口保持顺序，问答位于内容管理�
     assert.match(tree(q),/内容管理.*官网桌宠问答/);assert.doesNotMatch(menu.innerHTML,/N\+X/);
   }
   assert.doesNotMatch(tree('访客与时长'),/官网桌宠问答/);
+  assert.deepEqual([...tree('业务分析').matchAll(/data-act="go:([^"]+)"/g)].map(m=>m[1]),['overview','audience','points','leads']);
+  assert.match(tree('全站流量与活跃趋势'),/go:overview/);
+  assert.match(tree('访问记录'),/go:visits/);
+  assert.match(tree('资料分析'),/go:materials/);
+  assert.doesNotMatch(tree('内容管理'),/业务分析/);
 });
 function workspace(hostname,api){
   let fetched=0;

@@ -84,35 +84,20 @@
 img[data-illustration]:not([src]){visibility:hidden}
 .os-brand img[data-illustration]:not([src]){display:none}
 
-/* Four business destinations, with the reporting grain selected in the page. */
-.work-branch { padding-top:6px; margin-bottom:12px; }
-.work-label { padding:4px 10px 6px; font-size:12px; font-weight:600; color:#5c7090; }
-.os-tree .work-links { border:0; margin:0; padding:0; }
-.os-tree .work-link { display:flex; gap:12px; min-height:58px; padding:10px 13px; margin:3px 0; border-radius:11px; color:#29446a; }
-.os-tree .work-link > svg { display:block; color:#526f9b; flex:none; }
-.work-link span { display:grid; gap:3px; text-align:left; }
-.work-link b { font-size:14px; font-weight:650; line-height:1.35; }
-.work-link small { font-size:12px; color:#5c708c; line-height:1.35; font-weight:400; }
-.os-tree .work-link[aria-current] > svg { color:var(--ice-blue); }
-.os-tree .work-link[aria-current] small { color:#406198; }
-.work-branch + .os-branch { border-top:1px solid var(--line); padding-top:12px; }
+/* Use the same group, guide line and link styles for all sidebar sections. */
+.os-group[aria-expanded="false"] svg:last-child { transform:rotate(-90deg); }
 .work-tabs { display:flex; align-items:center; justify-content:space-between; gap:14px; margin:-4px 0 18px; border-bottom:1px solid #cedcf0; }
 .work-tabs > div { display:flex; gap:26px; }
 .work-tabs a { padding:10px 2px 12px; margin-bottom:-1px; color:#576d8e; border-bottom:3px solid transparent; font-weight:600; text-decoration:none; }
 .work-tabs a:hover,.work-tabs a[aria-current] { color:#1f58d5; }
 .work-tabs a[aria-current] { border-color:var(--ice-blue); }
 .work-tabs > span { font-size:12px; color:#566b87; }
-.work-link:focus-visible,.work-tabs a:focus-visible { outline:2px solid #2162ee; outline-offset:2px; }
+.os-group:focus-visible,.os-leaves a:focus-visible,.work-tabs a:focus-visible { outline:2px solid #2162ee; outline-offset:2px; }
 .lead-breakdown { display:flex; justify-content:flex-end; margin:0 0 12px; }
 .lead-breakdown button { display:flex; align-items:center; gap:7px; }
 .credential-guide { margin:0 0 12px; color:var(--muted); font-size:13px; }
 .roster .seg { flex-wrap:wrap; gap:2px; }
-@media(min-width:801px){
-  .os-compact .work-label { display:none; }
-  .os-compact .os-tree .work-link { padding:8px; min-height:40px; justify-content:center; }
-}
 @media(min-width:801px) and (max-width:1160px){
-  .os-tree .work-link { padding-inline:10px; gap:9px; }
   .work-tabs > span { display:none; }
 }
 @media(max-width:800px){
