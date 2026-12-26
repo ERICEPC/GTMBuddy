@@ -22,7 +22,7 @@ test('distinct releases and variants, target and actual grouping, action export'
  assert.equal(row['实际发布'],'r2')
  assert.equal(row['操作编号'],'sample')
  assert.equal(row['技术标识'],'abc')
- assert.match(nx.describe(next),/点击与交付版本不同/)
+ assert.match(nx.describe(next),/目标与实际版本不同/)
 })
 test('daily rows never synthesize people, separate unknowns and exclude navigation',()=>{
  const input=[{...common,day:'2026-12-21',count:4,uv:2},{...common,day:'2026-12-22',count:2,uv:2},
@@ -56,3 +56,16 @@ test('legacy review exports only discrepancies, keeps original technical ID and 
  assert.doesNotMatch(JSON.stringify(line),/anonymous/)
  assert.equal(legacy.release_id,null)
 })
+
+test('delivery-only data adds no clicks or conversion, and unidentified records add no visitors',()=>{
+ const download={...common,visitor:'',target_release_id:null,name:'download_result',result:'ok'};
+ const old={...common,visitor:'',release_id:null,variant:null,attribution:'unknown',source_version:null};
+ const [delivered,legacy]=nx.summarize([download,old]);
+ assert.equal(delivered.delivered,1);
+ assert.equal(delivered.clicks,0);
+ assert.equal(delivered.people.size,0);
+ assert.equal(legacy.people.size,0);
+ assert.equal(nx.csvRow(old)[nx.csvHead.indexOf('实际发布')],'');
+ assert.equal(nx.csvRow(old)[nx.csvHead.indexOf('归属状态')],'版本待核');
+ assert.doesNotMatch(nx.describe(download),/转化|版本不同/);
+});
