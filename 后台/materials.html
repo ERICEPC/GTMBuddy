@@ -720,6 +720,7 @@ const official=(hasSnapshot?publicSnapshot.cases:[]).filter(x=>typeof x?.id==='s
   })
  };
 });
+let catalogConnected=false;
 const catalogState={scope:'all',industry:'',term:'',gap:'',page:1,scroll:0};
 const pageSize=8;
 const simRows=new Map();
@@ -871,7 +872,7 @@ function renderTable(restore=false){
  $('result-total').innerHTML=`<span>共 <b>${items.length}</b> 条</span>`;
  if(cs.term||cs.industry||cs.gap)$('result-total').innerHTML+=b('重置筛选','clear-filter','text');
  const asOf=publicDate(publicSnapshot?.asOf);
- $('snapshot').textContent=local?'本地演示变更':hasSnapshot?'官网快照 · '+(asOf||'日期待核')+'　｜　点材料格查看历史':'';
+ $('snapshot').textContent=local?'本地演示变更':catalogConnected?'素材库现版 · 日期与历史合并已核快照':hasSnapshot?'官网快照 · '+(asOf||'日期待核')+'　｜　点材料格查看历史':'';
  $('catalog-pages').hidden=pages===1;
  $('page-number').textContent=cs.page+' / '+pages;
  $('catalog-pages').querySelector('[data-a="page:prev"]').disabled=cs.page===1;
@@ -954,7 +955,7 @@ function nxCall(op,params={}){
  const channel=new MessageChannel();
  return new Promise((resolve,reject)=>{
   const finish=(callback,value)=>{clearTimeout(timer);channel.port1.close();callback(value)};
-  const timer=setTimeout(()=>finish(reject,Error('请求超时，请重试。')),op==='upload'?305000:22000);
+  const timer=setTimeout(()=>finish(reject,Error('请求超时，请重试。')),op==='upload'||op==='inspect'?595000:22000);
   channel.port1.onmessage=({data})=>{
    const {status,body}=data||{};
    if(status>=200&&status<300&&body&&typeof body==='object')finish(resolve,body);
@@ -973,7 +974,7 @@ function nxEntry(){
 const nxDay=value=>typeof value==='string'?publicDate(value.slice(0,10)):null;
 function nxHistoryEntries(row,index){
  const fallback=Array.isArray(row.assets[index].history)?row.assets[index].history:[];
- const remote=row.id==='01'?nxArchive.get(index)||[]:[];
+ const remote=nxArchive.get(row.id+':'+index)||[];
  const combined=[...fallback];
  for(const item of remote){
   if(!combined.some(old=>['status','version','effective','updated'].every(key=>(old[key]??null)===(item[key]??null))))combined.push(item);
@@ -981,18 +982,20 @@ function nxHistoryEntries(row,index){
  return combined;
 }
 async function nxLoadHistory(index){
- if(versionRow?.id!=='01'||!nxCapabilities||nxArchive.has(index))return;
- nxArchive.set(index,[]);
+ if(!versionRow||!nxCapabilities)return;
+ const caseId=versionRow.id,key=caseId+':'+index;
+ if(nxArchive.has(key))return;
+ nxArchive.set(key,[]);
  const kind=materialKinds[index];
  try{
-  const {items}=await nxCall('history',{kind});
+  const {items}=await nxCall('history',{kind,caseId});
   if(!Array.isArray(items))throw Error();
-  nxArchive.set(index,items.filter(item=>item?.case_id==='01'&&item.kind===kind&&['history','source'].includes(item.status)).map(item=>({
+  nxArchive.set(key,items.filter(item=>item?.case_id===caseId&&item.kind===kind&&['history','source'].includes(item.status)).map(item=>({
    status:item.status,version:publicVersion(item.source_version),updated:nxDay(item.source_date),
    effective:item.status==='history'?nxDay(item.effective_at):null
   })));
-  if(versionModal.open&&!nxWork.open&&versionRow?.id==='01'&&$('version-tab-'+index)?.ariaSelected==='true')selectVersion(index,false);
- }catch{nxArchive.delete(index)}
+  if(versionModal.open&&!nxWork.open&&versionRow?.id===caseId&&$('version-tab-'+index)?.ariaSelected==='true')selectVersion(index,false);
+ }catch{nxArchive.delete(key)}
 }
 async function nxCheck(button){
  const active=document.activeElement===button;
@@ -1001,20 +1004,31 @@ async function nxCheck(button){
   const {items,capabilities}=await nxCall('catalog');
   if(!Array.isArray(items)||!capabilities||typeof capabilities.upload!=='boolean'||typeof capabilities.review!=='boolean')throw Error('无法读取操作权限。');
   nxCapabilities=capabilities;
-  const row=byId('01');
-  let enriched=false;
-  for(const [index,kind] of materialKinds.entries()){
-   const record=items.find(item=>item?.case_id==='01'&&item.kind===kind),asset=row?.assets[index];
-   if(!record||!asset||asset.status!==record.status||asset.version!==publicVersion(record.source_version))continue;
-   for(const [field,value] of [['updated',nxDay(record.source_date)],['effective',nxDay(record.status==='withdrawn'?record.withdrawn_at:record.effective_at)]]){
-    if(!asset[field]&&value){asset[field]=value;enriched=true}
+  const live=new Map(items.map(r=>[r.case_id+':'+r.kind,r]));
+  // Keep the signed fallback intact on partial/unavailable API responses.
+  if(official.length && live.size===official.length*4 && official.every(row=>materialKinds.every(kind=>
+   ['current','missing','withdrawn'].includes(live.get(row.id+':'+kind)?.status)))){
+   catalogConnected=true;nxArchive.clear();
+   for(const row of official)for(const [i,kind] of materialKinds.entries()){
+    const r=live.get(row.id+':'+kind),a=row.assets[i];
+    const same=a.status===r.status && a.version===publicVersion(r.source_version) &&
+     (!a.release||a.release===r.release_id) && (!a.effective||!r.effective_at||a.effective===nxDay(r.effective_at));
+    a.updated=nxDay(r.source_date)||(same?a.updated:null);
+    a.effective=nxDay(r.status==='withdrawn'?r.withdrawn_at:r.effective_at)||(same?a.effective:null);
+    a.status=r.status;a.version=publicVersion(r.source_version);a.release=r.release_id;
+    const shot=row.id==='22'&&i===0&&a.status==='missing';
+    row.base[i]=shot||a.status==='current'?{i,site:routeFor(row.id,i),name:shot?'官网截图':row.meta.name+' · '+labels[i],shot}:null;
+   }
+   if($('table-box')){
+    const scroll=$('table-box').scrollTop;renderTable();$('table-box').scrollTop=scroll;
+    if(versionModal.open&&versionRow){
+     const i=Number(versionModal.querySelector('[aria-selected="true"]').dataset.versionTab);
+     versionOpener=app.querySelector('[data-case-id="'+versionRow.id+'"][data-version-kind="'+i+'"]');
+     selectVersion(i,false);
+    }
    }
   }
-  if(enriched&&$('table-box')){
-   const scroll=$('table-box').scrollTop;
-   renderTable();$('table-box').scrollTop=scroll;
-  }
-  if(versionModal.open&&versionRow?.id==='01'){
+  if(versionModal.open&&versionRow){
    const index=Number(versionModal.querySelector('[aria-selected="true"]').dataset.versionTab);
    nxLoadHistory(index);
   }

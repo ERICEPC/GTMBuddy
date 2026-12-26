@@ -30,7 +30,7 @@ async function nxMaterialsRequest(op, data) {
   const get = path => ({ path, method:'GET' })
   const post = (path, body = {}) => ({ path, method:'POST', body:JSON.stringify(body), type:'application/json' })
   if (['catalog', 'uploads', 'jobs', 'tasks'].includes(op)) return get(op)
-  if (op === 'history' && nxKinds.includes(data.kind)) return get('history?case_id=01&kind='+data.kind)
+  if (op === 'history' && /^\d{2}$/.test(data.caseId) && nxKinds.includes(data.kind)) return get('history?case_id='+data.caseId+'&kind='+data.kind)
   if (op === 'submit') {
     const body = await nxJobBody(data)
     return body && post('jobs',body)
@@ -70,7 +70,7 @@ window.addEventListener('message', async event => {
     }
     const response = await fetch(nxMaterialsApi+request.path,{
       method:request.method, body:request.body, credentials:'same-origin', cache:'no-store', redirect:'error',
-      headers:request.type ? {'Content-Type':request.type} : {}, signal:AbortSignal.timeout(reserved ? 300000 : 20000)
+      headers:request.type ? {'Content-Type':request.type} : {}, signal:AbortSignal.timeout(reserved || data.op === 'inspect' ? 590000 : 20000)
     })
     const body = await response.json().catch(() => null)
     reply({ status:response.status, body })
