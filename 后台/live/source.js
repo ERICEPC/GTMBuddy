@@ -131,7 +131,7 @@ function syncStatus(){
  const pending=pilot&&(!reportReady()||(loadingMore&&!QuickReport.frame))
  status.textContent=online===false?'连接中断 · 重试':QuickReport.frame?.seed?'汇总 · '+clock(readUntil):pending?'正在同步':online?'实时 · '+clock(readUntil||Date.now()/1000+28800):'正在连接'
  if(document.documentElement.dataset.firstDataMs){
-   const times=[['首屏汇总',document.documentElement.dataset.firstDataMs],['首次绘制',performance.getEntriesByName('first-contentful-paint')[0]?.startTime],['概览可操作',document.body.dataset.interactiveMs],['首次更新完成',document.body.dataset.liveMs]]
+   const times=[['首屏汇总',document.documentElement.dataset.firstDataMs],['首次绘制',performance.getEntriesByName('first-contentful-paint')[0]?.startTime],['完整概览可操作',document.body.dataset.interactiveMs],['首次更新完成',document.body.dataset.liveMs]]
    status.title=times.filter(([,ms])=>ms).map(([label,ms])=>label+' '+(Number(ms)/1000).toFixed(2)+' 秒').join(' · ')+'。点击立即同步'
  }
  status.style.color=online===false?'#b42318':'#168055'
