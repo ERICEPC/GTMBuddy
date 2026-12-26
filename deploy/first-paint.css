@@ -4,7 +4,10 @@
 #gtm-cover .quick-rail{width:var(--rail);padding:24px 14px;position:absolute;top:0;left:0;bottom:0;border-right:1px solid #d8e6fb;background:#ffffff70}
 #gtm-cover .quick-rail strong{font-size:19px}
 #gtm-cover .quick-rail div{padding:11px;border-radius:10px;background:#ffffffa8;margin:24px 0;border:1px solid #d8e6fb}
-#gtm-cover .quick-rail .quick-selected{background:#dfecff;color:#215ee8;border-left:3px solid #215ee8;margin-top:12px}
+#gtm-cover nav{display:flex;flex-direction:column;gap:5px;margin-top:12px}
+#gtm-cover nav a{padding:13px 14px;border-left:3px solid transparent;text-decoration:none;color:#293c59;border-radius:10px;font-weight:600}
+#gtm-cover nav a[aria-current]{background:#dfecff;color:#215ee8;border-left-color:currentColor}
+#gtm-cover nav a:hover,#gtm-cover button:hover{background:#eff5ff}
 #gtm-cover .quick-box{margin-left:var(--rail);padding:0 36px}
 #gtm-cover .quick-site,#gtm-cover p,#gtm-cover .quick-period{color:#51637a;font-size:13px}
 #gtm-cover .quick-site{margin:0 -36px;padding:20px 36px;height:60px;background:#ffffffa8;border-bottom:1px solid #d8e6fb}
@@ -29,7 +32,23 @@
 #gtm-cover .quick-actions b{font-size:20px;margin-top:7px;color:inherit}
 #gtm-cover .quick-kpis b{font-size:30px;margin-top:9px}
 #gtm-cover small{font-weight:400;font-size:13px;margin-left:6px}
+#gtm-cover .quick-chart{margin-top:17px;padding:16px 21px;background:#ffffffd9;border:1px solid #dce5f6;border-radius:16px}
+#gtm-cover .quick-heading{display:flex;align-items:center;justify-content:space-between;gap:8px}
+#gtm-cover .quick-chart .quick-controls{width:auto;background:#f4f7fd;white-space:nowrap}
+#gtm-cover .quick-legend{color:#344966;font-size:13px;margin:6px 0}
+#gtm-cover .quick-chart svg{display:block;width:100%;height:116px;fill:none;stroke-width:2.5;background:repeating-linear-gradient(to bottom,transparent 0,transparent 28px,#e5edfa 28px,#e5edfa 29px)}
+#gtm-cover .quick-legend span{margin-left:12px;color:#274cd0}
+#gtm-cover .quick-legend span+span{color:#10735e}
+#gtm-cover .quick-labels{position:relative;height:18px;margin-top:5px;font-size:12px;color:#51637a}
+#gtm-cover .quick-labels span{position:absolute;white-space:nowrap;transform:translateX(-50%)}
+#gtm-cover .quick-labels span:first-child{transform:none}
+#gtm-cover .quick-labels span:last-child{transform:translateX(-100%)}
 #gtm-cover .quick-status{padding:15px 0;color:#385987}
 @media(max-width:1080px){#gtm-cover{--rail:200px}#gtm-cover .quick-box{padding:0 18px}#gtm-cover .quick-site{margin:0 -18px;padding:20px 18px}#gtm-cover .quick-row{grid-template-columns:repeat(2,minmax(0,1fr))}#gtm-cover .quick-actions{grid-template-columns:repeat(3,minmax(0,1fr))}}
-@media(max-width:800px){#gtm-cover{--rail:0px}#gtm-cover .quick-rail{display:none}#gtm-cover .quick-kpis,#gtm-cover .quick-row{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:800px){#gtm-cover{--rail:0px}#gtm-cover .quick-rail{display:contents}
+#gtm-cover .quick-rail>strong,#gtm-cover .quick-rail>p,#gtm-cover .quick-rail>div,#gtm-cover .quick-box .quick-site{display:none}
+#gtm-cover nav{flex-direction:row;justify-content:center;overflow:auto;padding:4px;gap:0}
+#gtm-cover nav a{padding:7px 4px;font-size:12px;white-space:nowrap}
+#gtm-cover .quick-chart{padding:12px}#gtm-cover .quick-kpis,#gtm-cover .quick-row{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:610px){#gtm-cover .quick-box{padding:0 12px}#gtm-cover .quick-site{margin:0 -12px;padding:17px 12px;height:54px}#gtm-cover .quick-head{gap:10px;margin:18px 0 12px}#gtm-cover .quick-period{margin-bottom:13px;min-height:45px}#gtm-cover .quick-controls{width:100%;margin:0}#gtm-cover button{flex:1}#gtm-cover .quick-kpis{gap:10px}#gtm-cover .quick-row div{padding:10px 12px}#gtm-cover .quick-kpis div{padding:12px;min-height:103px}#gtm-cover .quick-row{margin-top:12px}#gtm-cover .quick-kpis b{font-size:24px}#gtm-cover .quick-row b{font-size:17px}#gtm-cover h1{font-size:20px}#gtm-cover .quick-actions div{min-height:80px}}
+@media(max-width:360px){#gtm-cover .quick-period,#gtm-cover .quick-legend{font-size:11px}#gtm-cover .quick-legend span{margin-left:8px}}

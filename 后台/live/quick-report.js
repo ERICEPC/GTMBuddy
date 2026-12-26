@@ -5,6 +5,7 @@ const QuickReport=(()=>{
   const panels=new Set(['overview','audience','visits','sites','users','accounts','leads','report','profile','points','materials','journeys','events'])
   let enabled=pilot&&!!seed, latest=null, pending=null, painted=null, lastKey='', request=0, drawer=0, traceRows=[], choices=null
   const cache=new Map()
+  let early=null
   const validNumber=v=>Number.isSafeInteger(v)&&v>=0
   const validCounts=(a,n)=>Array.isArray(a)&&a.length===n&&a.every(validNumber)
   const time=ms=>ms/1000+28800
@@ -65,6 +66,18 @@ const QuickReport=(()=>{
         cache.set('overview:'+days+':0::*',{now:packet.now,cursor:packet.cursor,data,seed:true})
       }
     } catch {cache.clear()}
+    const pre=seed.takeOverview?.()
+    if(!pre)return
+    early=pre
+    for(const packet of pre.frames) {
+      try{
+        const days=packet.days
+        const value=merge(packet,null,{days,offset:0,mine:false,panel:'overview'})
+        for(const [name,frame] of cache)if(isDay(frame.now)!==isDay(value.now))cache.delete(name)
+        cache.set('overview:'+days+':0::*',value)
+      }catch{ /* Revalidate on first foreground sync. */ }
+    }
+    pre.frames=[]
   }
   function compactVisit(v){
     const toProduct=o=>o.startsWith('@')?product('',o.slice(1)):product(o)
@@ -144,6 +157,7 @@ const QuickReport=(()=>{
     painted=null
     if(!allowed())return false
     const id=key()
+    if(early&&st.page==='overview'&&st.offset===0)st.trend=early.trend
     if(id!==lastKey){lastKey=id;latest=cache.get(id);online=latest?true:null}
     return latest?apply(latest):false
   }
@@ -224,7 +238,11 @@ const QuickReport=(()=>{
     if(withEdits())q.set('edits',editCursor)
     if(prior?.revision)q.set('since',prior.revision)
     try{
-      const [packet]=await Promise.all([readEventBatch(collector+'overview?'+q),memberPage()?syncDirectory():null])
+      const boot=early?.pending
+      early=null
+      const adopt=boot&&scope.panel==='overview'&&!scope.mine&&!scope.offset&&boot.size===scope.days
+      if(boot&&!adopt)boot.controller.abort()
+      const [packet]=await Promise.all([adopt?boot.promise:readEventBatch(collector+'overview?'+q),memberPage()?syncDirectory():null])
       if(seq!==request||id!==key()||!allowed())return
       if(packet?.bulk===true){disable();aggregate();render();schedule();return}
       const value=merge(packet,prior,scope)
@@ -268,7 +286,7 @@ const QuickReport=(()=>{
     if(painted&&!painted.seed&&!document.body.dataset.detailsReady){
       document.body.dataset.detailsReady='true'
       performance.mark('gtm-live-summary')
-      document.body.dataset.liveMs=String(Math.round(performance.now()))
+      document.body.dataset.liveMs=document.documentElement.dataset.earlyUpdateMs||String(Math.round(performance.now()))
     }
   }
   function openTrace(at){
@@ -312,7 +330,21 @@ const QuickReport=(()=>{
     }
   }
   readSeed()
-  return {get frame(){return painted},get enabled(){return enabled},allowed,select,sync,suspend,disable,rendered,schedule,refreshFilter,openVisit,
+  // A scoped projection must never borrow whole-site figures from a different day or visitor.
+  function preview(){
+    if(!allowed()||mineOnly||st.offset||!['audience','points','leads'].includes(st.page)||
+      Object.values(st.f||{}).some(Boolean))return null
+    const view=cache.get('overview:'+st.days+':0::*')
+    if(!view||isDay(view.now)!==base)return null
+    const {counts,stats,total}=view.data
+    const labels={
+      audience:[['浏览器 UV',total[1]],['新开始访问',total[2]],['本期登录账号',stats.loginAccounts],['平均活跃时长',displayDuration(stats.avg)]],
+      points:[['控件点击',counts[2]],['内容区可见',counts[0]],['持续浏览',stats.measured?counts[1]:'—'],['触发权限限制',counts[3]]],
+      leads:[['预约入口点击',counts[4]],['受理回执（全身份）',counts[5]]]
+    }
+    return {at:clock(time(view.now)),items:labels[st.page]}
+  }
+  return {get frame(){return painted},preview,get enabled(){return enabled},allowed,select,sync,suspend,disable,rendered,schedule,refreshFilter,openVisit,
     get traceRows(){return traceRows},get choices(){return choices},lookup,openTrace,closeVisit(){drawer++;traceRows=[];choices=null},product}
 })()
 const reportReady=()=>historyReady||!!QuickReport.frame

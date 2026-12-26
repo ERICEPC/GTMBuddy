@@ -40,8 +40,11 @@ function pendingReport(){
     audience:['浏览器 UV','仅游客','稳定活跃账号','本期登录账号','前台活跃','持续浏览']
   }
   const names=definitions[st.page]||['浏览器 UV','新开始访问','核验登录次数','平均活跃时长','持续浏览','曝光后点击率']
-  const message=QuickReport.allowed()?'正在读取所选周期的正式汇总':online===false?'同步中断，将从上次读完的位置重试':raw.length?'正在同步访问记录':'正在连接官网采集服务'
-  return '<section class="card report-pending"><div role="status"><strong>'+message+
+  const snapshot=QuickReport.preview()
+  const top=snapshot?'<p class="pending-totals">全站汇总 · '+esc(snapshot.at)+'　'+
+    snapshot.items.map(([label,value])=>esc(label)+' <strong>'+esc(value)+'</strong>').join('　')+'</p>':''
+  const message=snapshot?'正在读取明细':QuickReport.allowed()?'正在读取所选周期的正式汇总':online===false?'同步中断，将从上次读完的位置重试':raw.length?'正在同步访问记录':'正在连接官网采集服务'
+  return '<section class="card report-pending">'+top+'<div role="status"><strong>'+message+
     '</strong><p>'+(QuickReport.allowed()?'按北京时间统计，等待时可以点 ⓘ 查看口径。':'全部批次读完后显示统计结果。等待时可以点 ⓘ 查看口径。')+'</p></div>'+
     '<div class="pending-definitions">'+names.map(label=>'<span>'+esc(label)+metricHelp(label)+'</span>').join('')+
     '</div></section>'
