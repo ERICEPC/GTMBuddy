@@ -1,11 +1,12 @@
 // Only the production dashboard uses the official analytics API.
 const pilot = ['/gtm/live/','/gtm/live/index.html'].includes(location.pathname)
+const buddyPreview = typeof document!=='undefined' && document.body?.dataset?.buddyPreview==='local'
 const collector = '/gtm/live/api/'
 let mineOnly = false
 let currentBrowser = ''
 let liveEnvironment=''
 let fullSite=false
-const scopeName=()=>!liveEnvironment?'正在同步正式数据':fullSite?'全站正式数据':'正式数据 · 客服小浣熊'
+const scopeName=()=>buddyPreview?'本地验收 · 独立数据':!liveEnvironment?'正在同步正式数据':fullSite?'全站正式数据':'正式数据 · 客服小浣熊'
 
 function browserId() {
   const prefix = '__Host-kefu-id='

@@ -37,7 +37,12 @@ function render(reset=false){
  if(reset){hiddenLines.clear();shell()}
  let k=st.page,html='',obj
  exp=[];visible=[]
- if(showMaterialsPanel(main,content,k==='nx-materials')){QuickReport.rendered();return}
+ const materialsActive=showMaterialsPanel(main,content,k==='nx-materials')
+ if((typeof showBuddyPanel==='function'&&showBuddyPanel(main,content,k==='buddy-qa'))||materialsActive){QuickReport.rendered();return}
+ if(typeof buddyPreview!=='undefined'&&buddyPreview){
+   content.innerHTML=pagehead()+card('本地验收',empty('访客和账号数据仅在正式中台查看。',btn('go:buddy-qa','进入官网桌宠问答','btn primary','BookOpen')))
+   return
+ }
  const noVisits=QuickReport.frame?!QuickReport.frame.data.total[1]:!rows.length
  if(k==='sites')html=QuickReport.allowed()&&!reportReady()?pendingReport():siteList()
  else if(pilot&&!reportReady()&&(!memberPage()||QuickReport.allowed()))html=pendingReport()
@@ -163,7 +168,7 @@ document.addEventListener('input',e=>{
  if(id==='navq')tree(value.trim())
 })
 document.addEventListener('keydown',e=>{
- if(modal.open||e.isComposing)return
+ if(modal.open||e.isComposing||e.target.closest?.('#buddyWorkspace'))return
  if(e.key==='Escape'){if($('#navq').value){$('#navq').value='';tree()}else menu(false);return}
  if(e.key==='Enter'&&e.target.id==='navq')return $('.os-tree a')?.click()
  if(e.target.closest('input,select,textarea'))return

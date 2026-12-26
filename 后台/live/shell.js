@@ -1,5 +1,5 @@
 const groups=[['用户管理','Users'],['行为日志','MousePointerClick'],['线索分析','Target'],['内容管理','Layers3'],['中台设置','Settings2']]
-const pages={overview:['访问概览',0,'LayoutDashboard'],visits:['访问日志',0,'Logs'],users:['用户列表',0,'Users'],events:['用户行为分析',1,'Activity'],points:['埋点行为分析',1,'ChartColumn'],pipeline:['线索概览',2,'ChartNoAxesCombined'],leads:['线索列表',2,'BriefcaseBusiness'],'nx-materials':['N+X 材料管理',3,'Files'],sites:['站点管理',4,'Globe'],profile:['用户画像',0],report:['线索分析报告',2]}
+const pages={overview:['访问概览',0,'LayoutDashboard'],visits:['访问日志',0,'Logs'],users:['用户列表',0,'Users'],events:['用户行为分析',1,'Activity'],points:['埋点行为分析',1,'ChartColumn'],pipeline:['线索概览',2,'ChartNoAxesCombined'],leads:['线索列表',2,'BriefcaseBusiness'],'nx-materials':['N+X 材料管理',3,'Files'],'buddy-qa':['官网桌宠问答',3,'BookOpen'],sites:['站点管理',4,'Globe'],profile:['用户画像',0],report:['线索分析报告',2]}
 if(pilot){
  pages.audience=['访客与时长',0,'Users']
  pages.accounts=['账号与密码',0,'BadgeCheck']
@@ -85,21 +85,29 @@ function normalizeWorkspace(){
 function tree(q=''){
  let h=(pilot?businessLinks(q):'')+groups.map(([title,ic],i)=>{
  if(pilot&&i<3)return ''
- let entries=Object.entries(pages).filter(([k,[t,g,x]])=>x&&g===i&&(title+t).includes(q)),fold=!q&&folded.has(i)&&(!document.body.classList.contains('os-compact')||innerWidth<=800)
+ let entries=Object.entries(pages).filter(([k,[t,g,x]])=>x&&g===i&&(title+t+(k==='buddy-qa'?'官网问答资料管理RAG向量检索知识库智能客服':'')).toLowerCase().includes(q.toLowerCase())),fold=!q&&folded.has(i)&&(!document.body.classList.contains('os-compact')||innerWidth<=800)
  if(!entries.length)return ''
  return `<div class="os-branch"><button class="os-group" data-act="fold:${i}" aria-expanded="${!fold}">${icon(ic)}${title}${icon(fold?'ChevronRight':'ChevronDown',14)}</button><div class="os-leaves" ${fold?'hidden':''}>${entries.map(([k,[name,g,ic]])=>`<a title="${name}" data-act="go:${k}" href="#${k}" ${pane()===k?'aria-current="page"':''}>${icon(ic)}<span>${name}</span></a>`).join('')}</div></div>`
  }).join('')
  $('.os-tree').innerHTML=h||'<p class="os-no-match">未找到相应功能</p>'
 }
 function shell(){
+ const oldScroll=$('.os-tree')?.scrollTop||0
  const [title,g]=pages[st.page],compact=document.body.classList.contains('os-compact')
  document.title=pageName()+' · '+domain(scope)+' · GTM 中台'
  side.innerHTML=`<div class="os-brand-row"><a class="os-brand" data-act="go:overview" href="#overview"><img data-illustration="mascot" alt=""><span>GTM <b>中台</b></span></a>${ib('mini',compact?'PanelLeftOpen':'PanelLeftClose',compact?'展开侧栏':'收起侧栏','os-icon os-compact-toggle')}${ib('menu','X','关闭导航','os-icon os-close')}</div>
  <button class="os-scope" data-act="switch" title="切换站点"><span class="os-scope-icon">${icon('Globe')}</span><span><strong>${siteName()}</strong><small>${scope==='all'?sites.length+' 个站点':esc(site(scope).name)}</small></span>${icon('ChevronsUpDown',15)}</button>
  <div class="os-nav-search">${icon('Search',15)}<input type="search" id="navq" aria-label="搜索导航" placeholder="搜索导航"><kbd>/</kbd></div>${ib('findnav','Search','搜索导航','os-compact-search os-icon')}<nav class="os-tree"></nav>
- <div class="os-rail-foot"><span class="os-indicator"></span><span>${pilot?'官网实测数据':'本地实测数据'}</span>${ib('help','CircleHelp','使用说明','os-icon push')}</div>`
+ <div class="os-rail-foot"><span class="os-indicator"></span><span>${typeof buddyPreview!=='undefined'&&buddyPreview?'本地验收 · 独立数据':pilot?'官网实测数据':'本地实测数据'}</span>${ib('help','CircleHelp','使用说明','os-icon push')}</div>`
  if(!pilot||historyReady||(QuickReport.frame&&!QuickReport.frame.seed))loadReportArtwork(side)
  folded.delete(g);tree()
+ const rail=$('.os-tree'),active=rail.querySelector?.('[aria-current=page]')
+ rail.scrollTop=oldScroll
+ if(active){
+   const bounds=rail.getBoundingClientRect(),item=active.getBoundingClientRect()
+   if(item.bottom>bounds.bottom)rail.scrollTop+=item.bottom-bounds.bottom+10
+   if(item.top<bounds.top)rail.scrollTop-=bounds.top-item.top+10
+ }
  const shortcut=st.page==='overview'?btn('go:nx-materials','<span>N+X 材料管理</span>'+icon('ArrowRight',14),'btn os-materials-shortcut','Files'):''
  $('#top').innerHTML=`${ib('menu','Menu','打开导航','os-icon os-menu')}<div class="os-crumb"><span>GTM 中台</span>${trail(g)}</div><div class="os-tools">${shortcut}<button class="topscope flex" data-act="switch">${icon('Globe',15)}<span>${siteName()}</span>${icon('ChevronDown',13)}</button>${ib('search','Search','全局搜索')}${ib('help','CircleHelp','使用说明','os-icon desktop')}<button class="os-account" data-act="account"><span class="os-avatar">${pilot?"运":"本"}</span><span class="os-identity"><strong>${pilot?"运营":"本机"}</strong><small>中台管理员</small></span></button></div>`
 }

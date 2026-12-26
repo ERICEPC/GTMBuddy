@@ -164,10 +164,11 @@ async function readEventBatch(url){
 let nxRevision = null
 const nxAvailable = () => QuickReport.frame?!!QuickReport.frame.data.hasNx:nxRevision!=null
 async function syncLive(){
+ if(typeof buddyPreview!=='undefined'&&buddyPreview)return
  if(QuickReport.enabled&&modal.open&&$('#lookup'))return
  if(QuickReport.allowed())return QuickReport.sync()
  if(QuickReport.enabled)QuickReport.suspend()
- if(pilot&&st.page==='nx-materials')return
+ if(pilot&&(st.page==='nx-materials'||st.page==='buddy-qa'))return
  if(syncing)return
  syncing=true
  const roster=memberPage()?syncDirectory():null
