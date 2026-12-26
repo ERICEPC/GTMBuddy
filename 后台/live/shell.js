@@ -56,16 +56,41 @@ function workspaceTabs(){
    (key===mode[0]?' aria-current="page"':'')+'>'+title+'</a>').join('')
  return '<nav class="work-tabs" aria-label="'+area.title+'视图"><div>'+tabs+'</div><span>'+mode[2]+'</span></nav>'
 }
+// Live analytics share one branch. The standalone preview keeps its original groups.
+const businessGroup=0
+const branchFor=group=>currentSpace()?businessGroup:group
+function navBranch(index,title,ic,links,q){
+ if(!links.length)return ''
+ const business=pilot&&index===businessGroup
+ const collapsed=!q&&folded.has(index)&&(!document.body.classList.contains('os-compact')||innerWidth<=800)
+ const id='os-leaves-'+index
+ return '<div class="os-branch"><button type="button" class="os-group" aria-controls="'+id+'" data-act="fold:'+index+'" aria-expanded="'+!collapsed+'">'+
+   icon(ic)+title+icon('ChevronDown',14)+'</button><div id="'+id+'" class="os-leaves'+(business?' work-links':'')+'"'+
+   (collapsed?' hidden':'')+'>'+links.join('')+'</div></div>'
+}
+function toggleBranch(index){
+ const button=side.querySelector('[data-act="fold:'+index+'"]')
+ if(!button)return
+ const list=byId(button.getAttribute('aria-controls'))
+ list.hidden=!list.hidden
+ button.setAttribute('aria-expanded',String(!list.hidden))
+ // A temporary search should not overwrite the operator's normal menu state.
+ if(!$('#navq').value.trim()){
+   if(list.hidden)folded.add(index)
+   else folded.delete(index)
+ }
+}
 function businessLinks(q){
- const menu=[]
+ const menu=[],groupTitle='业务分析'
  const match=text=>text.toLowerCase().includes(q.toLowerCase())
- const link=(key,title,ic,caption,selected)=>'<a class="work-link" aria-label="'+title+'" title="'+title+'" href="'+viewHref(key)+'" data-act="go:'+key+'"'+
-   (selected?' aria-current="page"':'')+'>'+icon(ic,19)+'<span><b>'+title+'</b><small>'+caption+'</small></span></a>'
+ const link=(key,title,ic,caption,selected)=>'<a class="work-link" aria-label="'+title+'" title="'+title+' · '+caption+'" href="'+viewHref(key)+'" data-act="go:'+key+'"'+
+   (selected?' aria-current="page"':'')+'>'+icon(ic)+'<span>'+title+'</span></a>'
  for(const area of workspaces){
-   if(!q||match(area.title+' '+area.aliases)){
+   if(!q||match(groupTitle)||match(area.title+' '+area.aliases)){
      menu.push(link(area.key,area.title,area.icon,area.caption,area===currentSpace()))
      continue
    }
+   const count=menu.length
    const special=area.key==='audience'&&match('账号与密码 密码状态 登录账号 手机尾号')
    const summary=area.key==='leads'&&match('线索概览 意向产品排行 跟进分布')
    if(special)menu.push(link('accounts','登录账号与密码状态','BadgeCheck','访客与账号 · 用户账号',st.page==='users'&&st.roster===3))
@@ -73,8 +98,9 @@ function businessLinks(q){
    for(const [key,title,note,aliases] of area.items){
      if(match([title,aliases,note].join(' ')))menu.push(link(key,title,area.icon,area.title,pane()===key&&!special&&!summary))
    }
+   if(menu.length===count&&match(area.caption))menu.push(link(area.key,area.title,area.icon,area.caption,area===currentSpace()))
  }
- return menu.length?'<div class="os-branch work-branch"><div class="work-label">'+(q?'搜索结果':'业务分析')+'</div><div class="os-leaves work-links">'+menu.join('')+'</div></div>':''
+ return navBranch(businessGroup,groupTitle,'ChartNoAxesCombined',menu,q)
 }
 // The two old pages now open a filtered list or expand the breakdown above the same list.
 function normalizeWorkspace(){
@@ -83,11 +109,11 @@ function normalizeWorkspace(){
  if(st.page==='pipeline'){st.page='leads';st.breakdown=true}
 }
 function tree(q=''){
- let h=(pilot?businessLinks(q):'')+groups.map(([title,ic],i)=>{
- if(pilot&&i<3)return ''
- let entries=Object.entries(pages).filter(([k,[t,g,x]])=>x&&g===i&&(title+t+(k==='buddy-qa'?'官网问答资料管理RAG向量检索知识库智能客服':'')).toLowerCase().includes(q.toLowerCase())),fold=!q&&folded.has(i)&&(!document.body.classList.contains('os-compact')||innerWidth<=800)
- if(!entries.length)return ''
- return `<div class="os-branch"><button class="os-group" data-act="fold:${i}" aria-expanded="${!fold}">${icon(ic)}${title}${icon(fold?'ChevronRight':'ChevronDown',14)}</button><div class="os-leaves" ${fold?'hidden':''}>${entries.map(([k,[name,g,ic]])=>`<a title="${name}" data-act="go:${k}" href="#${k}" ${pane()===k?'aria-current="page"':''}>${icon(ic)}<span>${name}</span></a>`).join('')}</div></div>`
+ const h=(pilot?businessLinks(q):'')+groups.map(([title,ic],i)=>{
+   if(pilot&&i<3)return ''
+   const entries=Object.entries(pages).filter(([k,[t,g,x]])=>x&&g===i&&(title+t+(k==='buddy-qa'?'官网问答资料管理RAG向量检索知识库智能客服':'')).toLowerCase().includes(q.toLowerCase()))
+   const links=entries.map(([k,[name,g,ic]])=>`<a title="${name}" data-act="go:${k}" href="#${k}" ${pane()===k?'aria-current="page"':''}>${icon(ic)}<span>${name}</span></a>`)
+   return navBranch(i,title,ic,links,q)
  }).join('')
  $('.os-tree').innerHTML=h||'<p class="os-no-match">未找到相应功能</p>'
 }
@@ -100,7 +126,7 @@ function shell(){
  <div class="os-nav-search">${icon('Search',15)}<input type="search" id="navq" aria-label="搜索导航" placeholder="搜索导航"><kbd>/</kbd></div>${ib('findnav','Search','搜索导航','os-compact-search os-icon')}<nav class="os-tree"></nav>
  <div class="os-rail-foot"><span class="os-indicator"></span><span>${typeof buddyPreview!=='undefined'&&buddyPreview?'本地验收 · 独立数据':pilot?'官网实测数据':'本地实测数据'}</span>${ib('help','CircleHelp','使用说明','os-icon push')}</div>`
  if(!pilot||historyReady||(QuickReport.frame&&!QuickReport.frame.seed))loadReportArtwork(side)
- folded.delete(g);tree()
+ folded.delete(branchFor(g));tree()
  const rail=$('.os-tree'),active=rail.querySelector?.('[aria-current=page]')
  rail.scrollTop=oldScroll
  if(active){

@@ -103,7 +103,7 @@ function act(key){
  if(pilot&&a.startsWith('nx')&&typeof nxReport!=='undefined'){nxReport.act(a,x);return}
  switch(a){
  case 'menu':menu(!side.classList.contains('os-open'));break
- case 'fold':folded.has(+x)?folded.delete(+x):folded.add(+x);tree($('#navq').value.trim());break
+ case 'fold':toggleBranch(+x);break
  case 'findnav':findNav();break
  case 'mini':document.body.classList.toggle('os-compact');shell();break
  case 'go':navigate(x);break
@@ -170,7 +170,7 @@ document.addEventListener('input',e=>{
 document.addEventListener('keydown',e=>{
  if(modal.open||e.isComposing||e.target.closest?.('#buddyWorkspace'))return
  if(e.key==='Escape'){if($('#navq').value){$('#navq').value='';tree()}else menu(false);return}
- if(e.key==='Enter'&&e.target.id==='navq')return $('.os-tree a')?.click()
+ if(e.key==='Enter'&&e.target.id==='navq')return $('.os-tree .os-leaves:not([hidden]) a')?.click()
  if(e.target.closest('input,select,textarea'))return
  if(e.key==='Enter'&&e.target.matches('tr[data-act]'))e.target.click()
  if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='k'){e.preventDefault();act('search')}
@@ -178,6 +178,10 @@ document.addEventListener('keydown',e=>{
 })
 new ResizeObserver(()=>draw()).observe(content)
 addEventListener('resize',()=>{if(innerWidth>800&&side.classList.contains('os-open'))menu(false)})
+// Compact icons stay reachable after a mobile drawer is folded and resized.
+matchMedia('(max-width: 800px)').addEventListener('change',()=>{
+ if(document.body.classList.contains('os-compact'))tree($('#navq').value.trim())
+})
 addEventListener('popstate',route)
 history.scrollRestoration='manual'
 route();remember();syncLive()

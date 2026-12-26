@@ -44,6 +44,14 @@
 #gtm-cover .quick-labels span:first-child{transform:none}
 #gtm-cover .quick-labels span:last-child{transform:translateX(-100%)}
 #gtm-cover .quick-status{padding:15px 0;color:#385987}
+/* Keep the four links grouped and indented while the full sidebar loads. */
+@media(min-width:801px){
+#gtm-cover .quick-rail>p{display:flex;align-items:center;gap:8px;margin:0;padding:8px 9px;font-weight:680;color:#304b73}
+#gtm-cover .quick-rail>p::before{content:"";width:17px;height:17px;background:linear-gradient(#4d70a3 0 0) 2px 7px/2px 8px,linear-gradient(#4d70a3 0 0) 7px 3px/2px 12px,linear-gradient(#4d70a3 0 0) 12px 5px/2px 10px;background-repeat:no-repeat}
+#gtm-cover nav{border-left:1px solid #ccddf6;margin:1px 0 5px 16px;padding-left:7px;gap:2px}
+#gtm-cover nav a{display:flex;align-items:center;min-height:34px;padding:6px 10px 6px 12px;font-size:13px;font-weight:500;border:0;border-radius:8px;color:#435a79}
+#gtm-cover nav a[aria-current]{font-weight:680;box-shadow:inset 3px 0 #215ee8;color:#174ca5;background:linear-gradient(90deg,#d9e8ff,#e8f1ff)}
+}
 @media(max-width:1080px){#gtm-cover{--rail:200px}#gtm-cover .quick-box{padding:0 18px}#gtm-cover .quick-site{margin:0 -18px;padding:20px 18px}#gtm-cover .quick-row{grid-template-columns:repeat(2,minmax(0,1fr))}#gtm-cover .quick-actions{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media(max-width:800px){#gtm-cover{--rail:0px}#gtm-cover .quick-rail{display:contents}
 #gtm-cover .quick-rail>strong,#gtm-cover .quick-rail>p,#gtm-cover .quick-rail>div,#gtm-cover .quick-box .quick-site{display:none}
