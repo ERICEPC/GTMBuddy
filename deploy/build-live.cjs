@@ -35,7 +35,7 @@ function build(root) {
   const cut=template.indexOf(div);
   assert.ok(cut>meta&&meta>0);
   const html=template.slice(0,meta)+'<link rel="preload" as="script" href="'+asset+'">'+
-    '<style>'+css+'</style>'+div+
+    '<style>'+css+'</style>'+div.replace('class="os-frame"','class="os-frame" data-buddy-api="/gtm/live/api/buddy/"')+
     '<template id="gtm-seed"><!--# include virtual="/gtm/live/api/overview?panel=init" --></template>'+
     '<section hidden id="gtm-cover" aria-label="访问概览汇总"></section><script>'+first+'</script>'+
     template.slice(meta,cut)+template.slice(cut+div.length).replace('</body>','<script defer src="'+asset+'"></script></body>');

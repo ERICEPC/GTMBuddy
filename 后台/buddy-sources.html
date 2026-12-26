@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <link rel="icon" href="data:,">
+  <title>问答资料管理 · GTM 中台</title>
+  <link rel="stylesheet" href="buddy-sources.css">
+  <link rel="stylesheet" href="buddy-rag.css">
+  <script defer src="buddy-rag.js"></script>
+  <script defer src="buddy-sources.js?v=3"></script>
+</head>
+<body>
+  <header>
+    <nav aria-label="官网问答">
+      <div class="logo"><svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="9" fill="#215ee8"/><path d="m16 6 10 5-10 5-10-5z" fill="white"/><path d="m6 16 10 5 10-5M6 21l10 5 10-5" fill="none" stroke="white" stroke-width="2" stroke-linejoin="round"/></svg>GTM 中台</div>
+      <span class="crumb">官网问答</span>
+      <a href="#catalog" aria-current="page">资料管理</a>
+      <a href="#audit">操作记录</a>
+      <a class="website" href="http://127.0.0.1:18964/" target="_blank" rel="noopener noreferrer">打开本地官网 ↗</a>
+    </nav>
+  </header>
+  <main>
+    <div class="hero">
+      <div>
+        <h1>问答资料管理 <span class="local">本地联调</span></h1>
+        <p>管理官网公开资料与已确认的补充片段。修改仅影响本地问答。</p>
+      </div>
+      <div class="actions">
+        <label class="toggle">桌宠客服 <button id="global" role="switch" aria-checked="false" aria-label="桌宠客服" disabled></button><strong id="switchText">读取中</strong></label>
+        <button id="refresh"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 5v6h-6M4 19v-6h6M20 11a8 8 0 0 0-14-4m-2 6a8 8 0 0 0 14 4"/></svg>刷新</button>
+        <button id="sync" disabled>同步资料</button>
+        <button id="ragSettings" disabled>RAG 设置</button>
+        <button id="addSource" class="primary" disabled>＋ 添加资料</button>
+      </div>
+    </div>
+    <div id="notice" role="status" hidden></div>
+    <section class="metrics" aria-label="资料状态">
+      <div><span>可用来源</span><strong id="available">—</strong><small id="total"></small></div>
+      <div><span>可检索片段</span><strong id="chunks">—</strong><small>访客可见</small></div>
+      <div><span>未接入</span><strong id="excluded">—</strong><small id="breakdown"></small></div>
+      <div><span>上次更新</span><strong id="updated">—</strong><small id="version"></small></div>
+    </section>
+    <div class="workbench">
+      <section id="catalog" class="card">
+        <div class="heading">
+          <h2>接入清单 <small id="matches"></small></h2>
+          <button class="plain" id="reset">清除筛选</button>
+        </div>
+        <div class="filters">
+          <input id="search" type="search" placeholder="搜索名称、产品或案例编号" aria-label="搜索名称、产品或案例编号">
+          <select id="kind" aria-label="资料类型"><option value="">全部类型</option></select>
+          <select id="status" aria-label="问答状态"><option value="">全部状态</option><option>可用</option><option>已停用</option><option>已下线</option><option>缺件</option></select>
+        </div>
+        <table>
+          <thead><tr><th>资料名称</th><th>类型</th><th>问答状态</th><th>操作</th></tr></thead>
+          <tbody id="rows"></tbody>
+        </table>
+        <div class="pager">
+          <span id="pageNo"></span>
+          <button id="prev" disabled>上一页</button>
+          <button id="next" disabled>下一页</button>
+        </div>
+      </section>
+      <aside>
+        <section class="card trial" id="trial">
+          <div class="heading">
+            <h2>访客试问</h2>
+            <span class="badge" id="provider">读取中</span>
+          </div>
+          <div id="vectorStatus" class="vector-status" role="status">正在检查检索方式…</div>
+          <p id="trialHint" class="hint">试问仅使用可用资料。请勿输入个人信息。</p>
+          <label id="trialProvider" class="trial-model" hidden>本次试问模型
+            <select id="trialModel" aria-label="本次试问模型"></select>
+          </label>
+          <form id="ask">
+            <textarea aria-label="访客问题" id="question" rows="2" maxlength="500" required>服务热线能保留现网电话交换机吗？</textarea>
+            <div class="form-actions"><span>Enter 发送，Shift + Enter 换行</span><button class="primary" id="send" disabled>试问 ↑</button></div>
+          </form>
+          <div class="trial-bank" id="trialBank" hidden>
+            <strong id="sampleCount">示例问题</strong>
+            <button id="shuffle" type="button" class="plain">随机抽 4 题</button>
+            <button id="showBank" type="button" class="plain" aria-expanded="false" aria-controls="examples">全部 10 题</button>
+          </div>
+          <div id="examples" aria-label="试问示例"></div>
+          <div id="result" aria-live="polite">
+            <div class="guide"><b>查看回答依据</b><p>选题仅填入问题。点击「试问」后，对照关键词、语义检索和最终引用，查看原文。</p></div>
+          </div>
+        </section>
+        <section id="audit" class="card">
+          <div class="heading"><h2>最近操作 <small id="auditCount"></small></h2><button id="more" class="plain" hidden>展开</button></div>
+          <ol id="events"></ol>
+        </section>
+      </aside>
+    </div>
+    <p class="footnote">官网材料按访客可见范围计算。补充资料仅检索已确认的片段。图片文字来自 OCR，需核对原图。视频和演示只提供入口。恢复模拟下线的资料时，保留原来的手动开关。</p>
+  </main>
+  <dialog id="rag" aria-labelledby="ragTitle">
+    <div class="rg-bar">
+      <div><h2 id="ragTitle">片段管理</h2><p id="ragDesc"></p></div>
+      <button class="rg-x" id="ragClose" aria-label="关闭窗口" type="button">×</button>
+    </div>
+    <div id="ragAlert" role="status" hidden></div>
+    <div id="ragBody"></div>
+  </dialog>
+  <dialog id="detail" aria-labelledby="detailTitle">
+    <div class="heading"><h2 id="detailTitle">资料详情</h2><form method="dialog"><button aria-label="关闭详情">关闭</button></form></div>
+    <div id="detailBody"></div>
+  </dialog>
+</body>
+</html>
