@@ -157,8 +157,82 @@ window.addEventListener('message', async event => {
   finally { port.close() }
 })
 
+// Only the signed-in owner's top-level ZIP control can initiate this protocol.
+// The sandboxed catalogue keeps its existing request and response contract.
+async function nxPackTransfer(request, progress) {
+  const file=request.body
+  const hash=async blob=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',await blob.arrayBuffer())),
+    byte=>byte.toString(16).padStart(2,'0')).join('')
+  const MiB=1024*1024
+  progress('正在核对整包和已接收的分片…')
+  const sha=await hash(file)
+  const query=new URLSearchParams({case_id:'01',kind:'pack-part',file:file.name,size:String(file.size),sha256:sha})
+  const path='uploads?'+query
+  const invalid=()=>({status:409})
+  const retry=async (req,timeout)=>{
+    for(let attempt=0;;attempt++){
+      if(!nxOwnerCanStagePack())return {status:403}
+      let result
+      try{result=await nxFetch(req,timeout)}catch{result={status:503}}
+      if(attempt>=4||![408,429,500,502,503,504].includes(result.status))return result
+      progress('连接暂时中断，正在重试。已收到的分片会保留。')
+      await new Promise(resolve=>setTimeout(resolve,1500*2**attempt))
+    }
+  }
+  const post=(suffix,body)=>retry({path:path+suffix,method:'POST',body,type:'application/octet-stream'},180000)
+  const verified=body=>body?.case_id==='01'&&body.kind==='pack'&&nxUploadId.test(body.upload_id)&&
+    body.file===file.name&&body.size===file.size&&body.sha256===sha
+  const plan=await retry({path},45000)
+  if(plan.status!==200)return plan
+  const data=plan.body
+  // Older servers only implement the ordinary list. Never send them partial ZIPs.
+  if(Array.isArray(data?.items)&&!data.kind){
+    if(!nxOwnerCanStagePack())return {status:403}
+    const old=await nxFetch(request,590000)
+    return old.status===200&&!verified(old.body)?invalid():old
+  }
+  if(data?.kind!=='pack-part'||data.case_id!=='01'||data.file!==file.name||
+     data.sha256!==sha||data.size!==file.size||data.part_bytes!==2*MiB||!Array.isArray(data.received))return invalid()
+  if(data.receipt)return verified(data.receipt)?{status:200,body:data.receipt}:invalid()
+  const size=data.part_bytes, count=Math.ceil(file.size/size), saved=new Map()
+  for(const item of data.received) {
+    if(!Number.isInteger(item?.part)||item.part<0||item.part>=count||saved.has(item.part)||
+       typeof item.sha256!=='string'||!nxJobId.test(item.sha256))return invalid()
+    saved.set(item.part,item.sha256)
+  }
+  let next=0,done=0,bytes=0,failed=null
+  const update=()=>progress('01 号整包 · 已核对 '+done+' / '+count+' 片 · '+
+    (bytes/MiB).toFixed(2)+' / '+(file.size/MiB).toFixed(2)+' MiB。中断后重选同一文件即可续传。',bytes/file.size)
+  update()
+  async function worker(){
+    while(!failed&&next<count){
+      const i=next++
+      const part=file.slice(i*size,Math.min(file.size,(i+1)*size))
+      const digest=await hash(part)
+      if(saved.get(i)!==digest){
+        const result=await post('&part='+i+'&part_sha256='+digest,part)
+        if(result.status!==200){failed=result;return}
+        const ack=result.body
+        if(ack?.case_id!=='01'||ack.kind!=='pack-part'||ack.part!==i||ack.part_sha256!==digest||ack.bytes!==part.size){
+          failed=invalid();return
+        }
+      }
+      done++
+      bytes+=part.size
+      update()
+    }
+  }
+  const run=()=>worker().catch(()=>{failed={status:503}})
+  await Promise.all([run(),run()])
+  if(failed)return failed
+  if(bytes!==file.size||done!==count)return invalid()
+  progress('已收齐 '+count+' 片，正在核验整包摘要…',1)
+  const result=await post('&part=finish',new TextEncoder().encode(sha))
+  return result.status===200&&!verified(result.body)?invalid():result
+}
+
 // Owner and iframe requests share validation, concurrency, and receipt checks.
-async function nxDispatch(data) {
+async function nxDispatch(data,progress) {
   const params = data.params || {}
   let reserved = false
   try {
@@ -169,7 +243,11 @@ async function nxDispatch(data) {
       if (nxUploadActive) return { status:429 }
       nxUploadActive = reserved = true
     }
-    const result = await nxFetch(request,reserved || ['inspect','publish'].includes(data.op) ? 590000 : 20000)
+    const ownerPack=reserved && typeof progress==='function'
+    if(ownerPack && (params.caseId!=='01'||params.kind!=='pack'||!nxOwnerCanStagePack()))return {status:403}
+    const parts=ownerPack && request.body.size>=8*1024*1024
+    const result = parts ? await nxPackTransfer(request,progress) :
+      await nxFetch(request,reserved || ['inspect','publish'].includes(data.op) ? 590000 : 20000)
     if(result.status===401) {
       nxAccess=null
       const action=document.querySelector('#top .nx-owner-action')
@@ -230,6 +308,7 @@ function nxOpenPack() {
   panel.innerHTML=`<h2 id="nx-owner-pack-title">01 · 医院 AI 一体化</h2>
     <p>选择含清单与四类原件的规范 ZIP，最大 220 MiB。暂存后单独提交核验，官网现版保持不变。</p>
     <label>01 号规范整包原件<input type="file" accept=".zip"></label>
+    <progress aria-label="01 号整包接收进度" hidden max="1"></progress>
     <p role="status" aria-live="polite">选择文件后，核对名称和大小。</p>
     <div><button type="button" class="btn" data-cancel>取消</button>
     <button type="button" class="btn" data-stage disabled>暂存至 01 号</button></div>`
@@ -237,6 +316,7 @@ function nxOpenPack() {
   const stage=panel.querySelector('[data-stage]')
   const cancel=panel.querySelector('[data-cancel]')
   const status=panel.querySelector('[role=status]')
+  const bar=panel.querySelector('progress')
   let busy=false
   const note=(message,error=false)=>{
     status.textContent=message
@@ -246,6 +326,7 @@ function nxOpenPack() {
   panel.addEventListener('cancel',event=>{if(busy)event.preventDefault()})
   panel.addEventListener('close',()=>panel.remove(),{once:true})
   fileInput.addEventListener('change',()=>{
+    bar.hidden=true
     const file=fileInput.files[0]
     stage.disabled=true
     if(!file)return note('请选择规范 ZIP。')
@@ -260,11 +341,16 @@ function nxOpenPack() {
     const file=fileInput.files[0]
     busy=fileInput.disabled=stage.disabled=cancel.disabled=true
     note('正在上传至 01 号，请保持页面打开。')
-    const {status:code,body}=await nxDispatch({op:'upload',params:{caseId:'01',kind:'pack',file}})
+    const report=(message,value)=>{
+      if(typeof value==='number'){bar.hidden=false;bar.value=value}
+      note(message)
+    }
+    const {status:code,body}=await nxDispatch({op:'upload',params:{caseId:'01',kind:'pack',file}},report)
     busy=cancel.disabled=false
     if(code===200 && body?.case_id==='01' && body.kind==='pack' && nxUploadId.test(body.upload_id) &&
        body.file===file.name && body.size===file.size && /^[0-9a-f]{64}$/.test(body.sha256)) {
       fileInput.value=''
+      bar.hidden=true
       stage.hidden=true
       cancel.textContent='完成'
       note('已暂存 '+body.file+'。进入 01 号验收，勾选整包并提交核验。已在验收页时请先点「刷新任务」。'+
@@ -277,6 +363,9 @@ function nxOpenPack() {
     } else {
       fileInput.disabled=stage.disabled=false
       note(code===429?'上传忙，请等待当前上传完成。':code===400?'文件不符合规范，请检查文件名、格式与大小。':
+        code===409?'分片或整包核验未通过，请核对原件后重试。':
+        code===413?'原件或分片长度不符，请重新选择原件。':
+        !bar.hidden&&code!==507?'暂存未完成。点击「暂存至 01 号」继续，或重新选择相同的 ZIP 续传。':
         code===507?'私有存储空间不足，请联系维护人员。':'未能核实暂存结果。请先在 01 号刷新任务，避免重复提交。',true)
     }
   })
