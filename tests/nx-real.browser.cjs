@@ -244,3 +244,117 @@ test('review owner uses a top-level login, refreshes 01 and exits without exposi
   assert.equal(logoutCount,1)
   assert.equal(await frame.getByRole('button',{name:'01 正式验收',exact:true}).count(),0)
 })
+
+test('01 owner stages the ZIP outside the sandbox, then the normal dialog loads its receipt', {timeout:60000}, async t => {
+  const {chromium}=require('playwright')
+  const accepted=[], posted=[]
+  let cases=['01'], upload=true, outcome='ok'
+  const app=createServer(async(req,res)=>{
+    const url=new URL(req.url,'http://localhost')
+    const path=url.pathname
+    if(path==='/gtm/live/')return send(res,200,`<!doctype html><header id="top"><div class="os-tools"><button class="os-account">运营</button></div></header>
+      <main><div></div></main><script src="nx-materials.js"></script>
+      <script>const main=document.querySelector('main');showMaterialsPanel(main,main.firstElementChild,true)</script>`,'text/html; charset=utf-8')
+    if(path==='/gtm/live/nx-materials.js')return send(res,200,js,'text/javascript; charset=utf-8')
+    if(path==='/gtm/live/materials.html'){
+      res.setHeader('Content-Security-Policy',`default-src 'none'; script-src 'sha256-${hash}'; style-src 'unsafe-inline'; img-src data: blob:; media-src blob:; frame-ancestors 'self'`)
+      return send(res,200,html,'text/html; charset=utf-8')
+    }
+    if(path==='/api/nx/review-session')return send(res,200,{enabled:true,authenticated:true})
+    if(path===prefix+'catalog')return send(res,200,{items:[],capabilities:{
+      environment:'production',case_ids:cases,upload,review:true,confirm:false,publish:false
+    }})
+    if(path===prefix+'uploads' && req.method==='POST'){
+      const parts=[]
+      for await(const part of req)parts.push(part)
+      const body=Buffer.concat(parts)
+      const params=Object.fromEntries(url.searchParams)
+      posted.push({params,bytes:body.toString(),type:req.headers['content-type']})
+      if(outcome==='expired')return send(res,401,{})
+      const receipt={...params,upload_id:randomUUID(),size:body.length,
+        sha256:createHash('sha256').update(body).digest('hex')}
+      if(outcome==='other')return send(res,200,{...receipt,case_id:'02'})
+      if(outcome==='partial')return send(res,200,{...receipt,size:1})
+      accepted.push(receipt)
+      return send(res,200,receipt)
+    }
+    if(req.method==='POST')posted.push({unexpected:path})
+    if(path===prefix+'uploads')return send(res,200,{items:accepted})
+    if([prefix+'jobs',prefix+'tasks'].includes(path))return send(res,200,{items:[]})
+    return send(res,404,{})
+  })
+  app.listen(0,'127.0.0.1')
+  await once(app,'listening')
+  const origin='http://127.0.0.1:'+app.address().port
+  t.after(()=>new Promise(resolve=>{app.close(resolve);app.closeAllConnections()}))
+  const browser=await chromium.launch({channel:'chrome'})
+  t.after(()=>browser.close())
+  const page=await browser.newPage()
+  page.setDefaultTimeout(7500)
+  const errors=[]
+  page.on('pageerror',err=>errors.push(err.message))
+  await page.route('**/*',r=>new URL(r.request().url()).origin===origin?r.continue():r.abort())
+  const entry=page.getByRole('button',{name:'01 整包',exact:true})
+  const dialog=page.getByRole('dialog',{name:'01 · 医院 AI 一体化'})
+  const stage=dialog.getByRole('button',{name:'暂存至 01 号'})
+  const input=dialog.getByLabel('01 号规范整包原件')
+  const frame=page.frameLocator('iframe')
+  const body=Buffer.from('fixture ZIP bytes')
+  const pick=async(name='01-hospital.zip')=>{
+    const [chooser]=await Promise.all([page.waitForEvent('filechooser'),input.click()])
+    await chooser.setFiles({name,mimeType:'application/zip',buffer:body})
+  }
+  const reload=async (scope='main')=>{
+    await page.goto(origin+'/gtm/live/#nx-materials?site='+scope)
+    await page.reload()
+    await page.getByRole('button',{name:'材料管理员 · 退出'}).waitFor()
+    await frame.getByRole('button',{name:cases[0]+' 正式验收',exact:true}).waitFor()
+  }
+  await reload()
+  assert.doesNotMatch(await page.locator('iframe').getAttribute('sandbox'),/allow-same-origin/)
+  await entry.click()
+  assert.equal(await stage.isDisabled(),true)
+  await pick('wrong.pdf')
+  assert.equal(await stage.isDisabled(),true)
+  await pick()
+  await dialog.getByText(/尚未上传/).waitFor()
+  await dialog.getByRole('button',{name:'取消'}).click()
+  await dialog.waitFor({state:'detached'})
+  assert.equal(posted.length,0)
+  await entry.click()
+  assert.equal(await input.inputValue(),'')
+  await pick()
+  await stage.click()
+  await dialog.getByText(/已暂存 01-hospital.zip/).waitFor()
+  assert.deepEqual(posted,[{params:{case_id:'01',kind:'pack',file:'01-hospital.zip'},
+    bytes:body.toString(),type:'application/octet-stream'}])
+  await dialog.getByRole('button',{name:'完成'}).click()
+  await frame.getByRole('button',{name:'01 正式验收'}).click()
+  await frame.getByRole('checkbox',{name:/规范整包.*01-hospital\.zip/}).waitFor()
+  assert.equal(await frame.getByLabel('规范整包原件',{exact:true}).inputValue(),'')
+  assert.equal(await frame.getByRole('button',{name:/确认预发布|正式发布/}).count(),0)
+  await reload()
+  for(outcome of ['other','partial','expired']){
+    await entry.click()
+    await pick()
+    await stage.click()
+    const expired=outcome==='expired'
+    await dialog.getByText(expired?/未获授权/:/未能核实暂存结果/).waitFor()
+    if(expired)assert.equal(await entry.count(),0)
+    await dialog.getByRole('button',{name:expired?'关闭':'取消'}).click()
+    await dialog.waitFor({state:'detached'})
+  }
+  assert.equal(posted.length,4)
+  assert.equal(accepted.length,1)
+  upload=false
+  await reload()
+  assert.equal(await entry.count(),0)
+  upload=true
+  cases=['02']
+  await reload()
+  assert.equal(await entry.count(),0)
+  cases=['01']
+  await reload('another')
+  assert.equal(await entry.count(),0)
+  assert.deepEqual(errors,[])
+})
