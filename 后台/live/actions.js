@@ -22,6 +22,7 @@ function navigate(page,f={},opt={}){
  aggregate();render(true);scrollTo(0,0);if(memberPage())syncLive()
 }
 function render(reset=false){
+ closeMetricHelp()
  if(modal.open)modal.close()
  menu(false)
  if(reset){hiddenLines.clear();shell()}
@@ -64,6 +65,11 @@ function calendar(){
 function csv(comparing=false,review){
  let a=review|| (comparing?compareRows:$('#results')?exportRows(st.page,visible):exp)
  if(a.length<2)return toast('没有可导出的记录')
+ if(pilot && !(st.page==='materials'&&st.f.nxMode==='daily')){
+   const meta=['报表口径','统计日期','访客范围','数据同步时间（北京）','范围内采集版本']
+   const values=['V2',when(),mineOnly?'只看本机':'全部访客',readUntil?iso(readUntil).slice(0,19):'',audienceSummary.collection]
+   a=a.map((row,i)=>[...row,...(i?values:meta)])
+ }
  let str=a.map(row=>row.map(x=>'"'+String(x).replace(/^\s*[=+@-]/,"'$&").replaceAll('"','""')+'"').join(',')).join('\r\n')
  let link=document.createElement('a');link.href=URL.createObjectURL(new Blob(['\uFEFF'+str],{type:'text/csv;charset=utf-8'}));link.download=domain(scope)+'-'+(review?'待核与跨版差异':comparing?'站点对比':pages[st.page][0])+'-'+(st.page==='materials'&&st.f.nxFrom?st.f.nxFrom+'-'+st.f.nxTo:when())+'.csv';link.click();setTimeout(()=>URL.revokeObjectURL(link.href),3000);toast('已导出 '+fmt(a.length-1)+' 条记录')
 }
@@ -80,10 +86,11 @@ function act(key){
  case 'close':modal.close();break
  case 'acceptedForms':navigate('events',{type:keys.indexOf('form_result'),result:'accepted'});break
  case 'flowEvents':navigate('events',{flow:x});break
- case 'materialEvents':navigate('events',{p:nameOf(x),asset:y,version:z});break
+ case 'materialEvents':navigate('events',{material:x});break
  case 'roster':st.roster=+x;st.num=1;st.f={};render();remember();break
  case 'scopePilot':
    mineOnly=!mineOnly
+   if(currentBrowser!==browserId())browserKey=''
    currentBrowser=browserId()
    st.num=1
    st.f={}
@@ -116,12 +123,13 @@ function act(key){
  case 'rules':dialog('意向判定规则',rulesText);break
  case 'account':navigate('sites');break
  case 'help':
-   if(pilot)return dialog('官网采集说明','<p>运营数据只统计官网正式访问。打开官网后，回到本页选择「只看本机」可核对操作。点击访问编号查看轨迹，弹窗打开时暂停重绘。</p><p>阅读须实际显示满 2 秒。视频记录实播区间，拖动跨度不计。权限弹窗和成功交付分别统计。申请以服务端受理为准。</p><p>同一浏览器连续 30 分钟无活动后重新编号。企业账号按已核验身份关联，未识别来源可能包括直接打开、书签和未传递引荐信息的外部访问。持有中台链接的人都可以查看、导出数据和更新线索。请勿在备注中填写个人联系方式。</p>')
+   if(pilot)return dialog('官网采集说明','<p>运营数据只统计官网正式访问。打开官网后，回到本页选择「只看本机」可核对操作。点击访问编号查看轨迹，弹窗打开时暂停重绘。</p><p>阅读须实际显示满 2 秒。视频记录实播区间，拖动跨度不计。权限弹窗和成功交付分别统计。申请以服务端受理为准。</p><p>浏览器访客不按 IP 合并。30 分钟未续期后，下次前台活动开始新访问。V2 采集要求非默认内容连续可见 5 秒才计持续浏览，前台活跃在无操作 60 秒后暂停，视频实播另计。V1 计时可能包含失焦、鼠标移动或视频等待，不能还原专注时间。企业账号按已核验身份关联，未识别来源可能包括直接打开、书签和未传递引荐信息的外部访问。持有中台链接的人都可以查看、导出数据和更新线索。请勿在备注中填写个人联系方式。</p>')
    dialog('本地采集说明','<p>打开 18553 官网，点击产品、翻页或登录，再到行为日志查看时间和身份。每 2 秒读取新增记录。查看抽屉时暂停重绘，关闭后恢复。</p><h3>统计范围</h3><p>同一浏览器 30 分钟内共用一个访问编号。访客按浏览器去重，访问轨迹保留每个动作发生时的身份。企业账号暂按本次会话编号展示。主表不列曝光和计时心跳。表单为禁提交预览，演示框架加载仅代表框架已返回。</p><h3>测试数据</h3><p>数据保存在本机，禁止使用真实客户资料。跟进编辑仅保存在中台浏览器。中台测试页仅供本机使用。</p>');break
  }
 }
 document.addEventListener('click',e=>{
  let b=e.target.closest('[data-act]')
+ if(e.target.closest('.metric-help'))return
  if(b){e.preventDefault();act(b.dataset.act)}
  else if(e.target===modal){let r=modal.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)modal.close()}
 })
