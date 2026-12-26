@@ -31,8 +31,8 @@ function toEvent(x){
  const page=pageTitle[x.page],r=['guest','member','partner','employee','enterprise'].indexOf(x.role)
  const product=fieldName(productNames,x.obj)||fieldName(chapters,x.obj)
  const p=product||page||'官网'
- const id='S-'+x.visit.replaceAll('-','').slice(0,pilot?16:10)
- const uid=x.uid||'G-'+x.visitor.slice(0,pilot?12:8)
+ const id='S-'+(pilot && x.visitKey || x.visit.replaceAll('-','').slice(0,pilot?16:10))
+ const uid=x.uid||'G-'+(pilot&&x.visitorKey||x.visitor.slice(0,pilot?12:8))
  let target=nameOf(x.key)||page
  if(x.name==='video_progress')target='视频播放'
  if(x.key==='asset')target=nameOf(x.tab)||'资料'
@@ -44,24 +44,22 @@ function toEvent(x){
  const result={ok:'服务端成功',partial:'部分传输',failed:'未完成',denied:'无权限'}[x.result]
  let detail=[x.unit?'第 '+x.unit+(x.total?' / '+x.total:'')+' 页':'',x.name==='video_progress'?Math.floor(x.start/1000)+'–'+Math.floor(x.end/1000)+' 秒':'',x.count!=null?x.count+' 个结果':'',result,x.name==='demo_frame'?'未核验内部操作':'',x.name==='form_view'?'本地禁用提交':''].filter(Boolean).join(' · ')
  if(pilot)({target,detail}=describePilot(x))
- const v={site:'main',id,uid,r,phone:x.phone||'',org:'',p,visitor:x.visitor,ch:'来源未识别',device:x.device==='mobile'?'移动端':'桌面端'}
- return {v,t:x.at/1000+28800,type:keys.indexOf(x.name),target,sec:x.ms?Math.round(x.ms/100)/10:0,detail,page,raw:x}
+ const v={site:'main',id,uid,r,stable:!!x.stable,phone:x.phone||'',org:'',p,visitor:pilot&&x.visitorKey||x.visitor,ch:'来源未识别',device:x.device==='mobile'?'移动端':'桌面端'}
+ return {v,t:x.at/1000+28800,type:keys.indexOf(x.name),target,sec:x.ms?x.ms/1000:0,detail,page,raw:x}
 }
 const visitStarts=new Map()
+let periodEvents=[], traffic=[], audienceSummary, browserKey='', readUntil=0, loadingMore=false
+const mine = e => !mineOnly || (e.raw.visitorKey ? !!browserKey && e.v.visitor===browserKey : !!currentBrowser && e.v.visitor===currentBrowser)
 const shown=e=>!['element_impression','view_active','view_end','auth_return'].includes(e.raw.name)
-function mergedSeconds(a){
- let end=0,ms=0
- for(let e of a.filter(x=>x.raw.name==='view_active').sort((a,b)=>a.t-b.t)){
-   const t=e.raw.at;ms+=Math.max(0,t-Math.max(end,t-e.raw.ms));end=t
- }
- return Math.round(ms/1000)
-}
 function visitRows(a){
  return group(a,e=>e.v.id).map(([id,list])=>{
    const ev=list.filter(shown),last=list.at(-1),t=list[0].t
    const products=uniq(ev.filter(e=>e.raw.obj&&!['element_hover','element_impression','case_slide'].includes(e.raw.name)).map(e=>e.v.p))
+   const duration=Metrics.activeMs(list)
+   const identities=uniq(list.map(e=>e.v.uid))
    const login=ev.filter(e=>e.type===1).at(-1)?.t
-   return {...last.v,startAt:visitStarts.get(id)??t,ch:({external:'外部引荐',internal:'站内跳转'}[ev.find(e=>e.type===0)?.raw.source]||'来源未识别'),ev,id,t,end:t+mergedSeconds(list),last:last.t,products,p:products.at(-1)||last.v.p,
+   return {...last.v,startAt:visitStarts.get(id)??t,ch:({external:'外部引荐',internal:'站内跳转'}[ev.find(e=>e.type===0)?.raw.source]||'来源未识别'),ev,id,t,end:t+Math.round((duration||0)/1000),duration,identities,
+     legacy:list.some(e=>e.raw.name==='view_active'&&e.raw.measurement!==2),last:last.t,products,p:products.at(-1)||last.v.p,
      login,pv:ev.filter(e=>e.type===0).length,logins:ev.filter(e=>e.type===1).length}
  }).sort((a,b)=>b.last-a.last)
 }
@@ -78,9 +76,11 @@ function deepEvidence(ev){
 }
 function aggregate(){
  const end=base+(1-st.offset)*day,start=end-st.days*day
- const sorted=raw.filter(e=>(!mineOnly || e.v.visitor===currentBrowser) && e.t>=start-st.days*day&&e.t<end).sort((a,b)=>a.t-b.t)
- const now=sorted.filter(e=>e.t>=start)
- rows=visitRows(now);prev=visitRows(sorted.filter(e=>e.t<start))
+ const sorted=traffic.filter(e=>mine(e) && e.t>=start-st.days*day && e.t<end+31)
+ const now=periodEvents=Metrics.period(sorted,start,end)
+ const compareEnd=pilot&&readUntil ? start-Math.max(0,end-readUntil) : start
+ rows=visitRows(now);prev=visitRows(Metrics.period(sorted,start-st.days*day,compareEnd))
+ if(pilot)audienceSummary=Metrics.summary(now)
  events=now.filter(shown).reverse()
  users=group(now.filter(e=>e.v.r&&e.v.uid.startsWith('U-')),e=>e.v.uid).map(([id,list])=>{
    const a=visitRows(list);return {...a[0],id,a,n:a.length,t:a[0].last}
@@ -101,14 +101,24 @@ function aggregate(){
  }).sort((a,b)=>a.level-b.level||b.t-a.t)
  points=now.filter(e=>[2,3].includes(e.type)||e.raw.name==='element_impression')
 }
+let projectedLength=0
+function rebuildTraffic(){
+ traffic=pilot?Metrics.normalize(raw):[...raw].sort((a,b)=>a.t-b.t)
+ projectedLength=raw.length
+ visitStarts.clear()
+ for(const event of traffic){
+   const id=event.v.id
+   visitStarts.set(id, Math.min(visitStarts.get(id)??Infinity, Metrics.startOf(event)))
+ }
+}
 function comparison(){return ''}
 const openSite=pilot?'<a class="btn sm" href="/#/home" target="_blank" rel="noopener">打开官网 ↗</a>':'<a class="btn primary" href="http://127.0.0.1:18553/#/home" target="_blank" rel="noopener">打开测试官网 ↗</a>'
 function siteList(){
  if (pilot) return card('官网全站 · 采集状态',summary([
    ['站点',domain()],['数据来源',scopeName()],
    ['连接状态',online?'已连接':'重试中'],['已读取事件',fmt(raw.length)],
-   ['已接收',fmt(meters?.accepted || 0)],['重复过滤',fmt(meters?.duplicate || 0)],['拒收事件',fmt(meters?.rejected || 0)],
-   ['最后上报',meters?.lastAt?stamp(meters.lastAt/1000+28800):'暂无'],['本机访客编号',currentBrowser?'G-'+currentBrowser.slice(0,12):'尚未访问'],
+   ['累计接收',fmt(meters?.accepted || 0)],['累计重复',fmt(meters?.duplicate || 0)],['累计拒收',fmt(meters?.rejected || 0)],
+   ['最后上报',meters?.lastAt?stamp(meters.lastAt/1000+28800):'暂无'],['本机访客编号',browserKey||currentBrowser?'G-'+(browserKey||currentBrowser):'尚未访问'],
    ['统计时区','北京时间'],['同步间隔','2 秒'],['事件保留','60 天']
  ])+'<p class="hint">接收、重复和拒收从全站版上线开始按环境累计。本机筛选匹配同一浏览器。旧版客服记录保留原身份。</p>')
  return card('allfde.com 本地测试',summary([['采集站点',domain()],['连接状态',online?'已连接':'等待连接'],['采集环境','本机 · 隔离存储'],['已加载事件',fmt(raw.length)],['统计时区','北京时间'],['同步方式','每 2 秒增量同步']])+`<div class="hint">当前仅连接本地官网，尚未接入生产站点。原模拟数据可在独立的演示版查看。</div>`,openSite)}
@@ -124,7 +134,7 @@ async function syncLive(){
  syncing=true
  const roster=memberPage()?syncDirectory():null
  try{
-   if(pilot && currentBrowser!==browserId()){currentBrowser=browserId();changed=true}
+   if(pilot && currentBrowser!==browserId()){currentBrowser=browserId();browserKey='';changed=true}
    const r=await fetch(api+'?after='+cursor+(pilot?'&edits='+editCursor:''),{cache:'no-store',signal:AbortSignal.timeout(4500)})
    if(!r.ok)throw Error()
    const data=await r.json()
@@ -134,7 +144,7 @@ async function syncLive(){
      if(revision!==nxRevision && cursor){
        // Re-read immutable events against newly arrived dimensions without appending duplicates.
        nxRevision=revision
-       raw=[];cursor=0;visitStarts.clear()
+       raw=[];traffic=[];projectedLength=0;cursor=0;visitStarts.clear()
        if(typeof nxReport!=='undefined')nxReport.reset()
        changed=true
        setTimeout(syncLive,0)
@@ -144,6 +154,9 @@ async function syncLive(){
      nxRevision=revision
      liveEnvironment=data.env
      fullSite=data.allPages===true
+     if(browserKey!==(data.browserKey||'')){browserKey=data.browserKey||'';changed=true}
+     if(loadingMore!==!!data.more){loadingMore=!!data.more;changed=true}
+     readUntil=(data.now||Date.now())/1000+28800
      meters=data.metrics
      if(data.edits?.length){
        data.edits.forEach(applyEdit)
@@ -157,16 +170,17 @@ async function syncLive(){
    if(data.events.length){
      if(pilot&&typeof nxReport!=='undefined')nxReport.reset()
      const incoming=data.events.map(toEvent)
-     for(const event of incoming)visitStarts.set(event.v.id,Math.min(visitStarts.get(event.v.id)??Infinity,event.t))
      raw.push(...incoming)
+     if(!loadingMore)rebuildTraffic()
      cursor=data.cursor
      changed=true
    }
+   if(!loadingMore && raw.length!==projectedLength)rebuildTraffic()
    const today=Math.floor(((data.now||Date.now())/1000+28800)/day)*day
    if(today!==base){base=today;changed=true}
  }catch{if(online!==false)changed=true;online=false}
  finally{await roster;syncing=false}
- if(changed&&!modal.open&&!main.inert&&!document.activeElement.closest('input,textarea,select')){
+ if(changed&&!metricHelpOpen()&&!modal.open&&!main.inert&&!document.activeElement.closest('input,textarea,select')){
    changed=false;aggregate();render()
  }
  syncStatus()

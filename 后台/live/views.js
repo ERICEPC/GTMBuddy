@@ -1,4 +1,4 @@
-const numbers=a=>[sum(a,v=>v.pv),uniq(a.map(v=>v.visitor)).length,pilot?a.filter(v=>v.startAt>=v.t).length:a.length,sum(a,v=>v.logins)]
+const numbers=(a,start)=>[sum(a,v=>v.pv),uniq(a.map(v=>v.visitor)).length,pilot?a.filter(v=>v.startAt>=start).length:a.length,sum(a,v=>v.logins)]
 const palette=['#215ee8','#0aaa99','#8560e7','#ee962a','#a85b27']
 const dot=c=>`<i class="dot" style="background:${c}"></i>`
 const pathOf=a=>a.map(([x,y],i)=>{if(!i)return 'M'+x+' '+y;let [px,py]=a[i-1],m=(x+px)/2;return ` C${m} ${py} ${m} ${y} ${x} ${y}`}).join('')
@@ -10,7 +10,7 @@ function kpis(items){
  return '<div class="kpis">'+items.map(([label,ic,n,unit,a,old,series,note],i)=>{
  let delta=old?((n-old)/old*100):0,c=palette[i],min=Math.min(...(series||[])),max=Math.max(...(series||[]))
  let spark=series?`<svg class="spark" viewBox="0 0 100 43" preserveAspectRatio="none">${lineSvg(series.map((x,k)=>[k*99/(series.length-1),35-(x-min)/(max-min||1)*30]),c,'mini'+i,43,2)}</svg>`:''
- return `<button class="kpi stat" data-act="${a}"><div class="kt"><span>${label}</span><span class="ki" style="--c:${c};--tint:${c}12">${icon(ic,18)}</span></div><div class="val ${String(n).length>4?'long':''}">${fmt(n)}<em>${unit}</em></div>${spark}<div class="sub">${note||('较上期 '+(old?`<span class="delta ${delta<0?'down':''}">${icon(delta<0?'ArrowDownRight':'ArrowUpRight',14)} ${Math.abs(delta).toFixed(1)}%</span>`:'—'))}</div></button>`
+ return `<div class="kpi stat"><button class="metric-primary" aria-label="${esc(label+' '+fmt(n)+unit)}" data-act="${a}"></button><div class="kt"><span>${label}${metricHelp(label)}</span><span class="ki" style="--c:${c};--tint:${c}12">${icon(ic,18)}</span></div><div class="val ${String(n).length>4?'long':''}">${fmt(n)}<em>${unit}</em></div>${spark}<div class="sub">${note||((pilot?'较上期同期 ':'较上期 ')+(old?`<span class="delta ${delta<0?'down':''}">${icon(delta<0?'ArrowDownRight':'ArrowUpRight',14)} ${Math.abs(delta).toFixed(1)}%</span>`:'—'))}</div></div>`
  }).join('')+'</div>'
 }
 let buckets=[],hiddenLines=new Set()
@@ -18,7 +18,11 @@ function bucketize(){
  let n=st.days===1?12:st.days,step=day*st.days/n,start=base-(st.days+st.offset-1)*day
  if(pilot){
    const items=Array.from({length:n},()=>[])
-   for(const e of raw)if((!mineOnly||e.v.visitor===currentBrowser)&&e.t>=start&&e.t<start+step*n)items[Math.floor((e.t-start)/step)].push(e)
+   for(const e of periodEvents){
+     const idx=Math.floor((e.t-start)/step)
+     items[idx].push(e)
+     if(idx>0 && Metrics.startOf(e)<start+idx*step)items[idx-1].push(e)
+   }
    buckets=items.map((list,i)=>{
      const t=start+i*step
      const visits=uniq(list.map(e=>e.v.id)).filter(id=>visitStarts.get(id)>=t).length
@@ -30,7 +34,7 @@ function bucketize(){
  buckets=Array.from({length:n},(_,i)=>{let t=start+i*step,a=rows.filter(v=>v.t>=t&&v.t<t+step);return {t,label:st.days===1?clock(t).slice(0,5):stamp(t).slice(0,5),a,n:numbers(a)}})
  
 }
-const trendLabels=()=>[st.trend?'访问次数':'浏览量 PV','访客数 UV']
+const trendLabels=()=>[st.trend?'新开始访问':'浏览量 PV','浏览器 UV']
 function draw(){
  let el=$('.graph')
  if(!el)return
@@ -51,12 +55,23 @@ function donut(title,names,counts,actions,footer){
 }
 function overview(){
  bucketize()
- let n=numbers(rows),prevN=numbers(prev)
- let k=kpis(['浏览量 PV','访客数 UV','访问次数','成功登录'].map((s,i)=>[s,['Eye','Users','MousePointerClick','UserRoundCheck'][i],n[i],['次','人','次','次'][i],['go:visits','go:visits','go:visits','filter:type:1:events'][i],prevN[i],buckets.map(b=>b.n[i])]))
- let chart=card('访问趋势',`<div class="legend">${trendLabels().map((s,i)=>btn('legend:'+i,dot(palette[i])+s,hiddenLines.has(i)?'off':'')).join('')}</div><div class="graph"></div>`,seg('trend',['浏览量','访问次数'],st.trend))
- const visitors=group(rows,v=>v.visitor).map(([,a])=>a[0]);let donutCard=card('访客身份分布',donut('访客数 UV',roles,roles.map((_,i)=>visitors.filter(v=>v.r===i).length),roles.map((_,i)=>'filter:r:'+i+':visits'),icon('UserRoundCheck',16)+'当前非游客占比 <b>'+pct(visitors.filter(v=>v.r).length,n[1])+'</b><span class="push">'+more('go:users','用户列表')+'</span>'))
- exp=[['站点','时间','浏览量 PV','访客数 UV','访问次数','成功登录'],...buckets.map(b=>[domain(scope),date(b.t)+' '+clock(b.t),...b.n])]
- return k+(pilot?pilotSummary():'')+columns(chart,donutCard)+comparison()+card('最近访问',table('visits',rows.slice(0,5),true),more('go:visits','全部日志'),'list pad')+card('最近关注内容',bars(pilot?rows.flatMap(v=>v.products.map(p=>({...v,p}))):rows,v=>v.p,'visits'))
+ const start=base+(1-st.offset-st.days)*day
+ let n=numbers(rows,start),prevN=numbers(prev,start-st.days*day)
+ const labels=pilot?['浏览量 PV','浏览器 UV','新开始访问','核验登录次数']:['浏览量 PV','访客数 UV','访问次数','成功登录']
+ const links=pilot?['filter:type:0:events','go:audience','filter:started:1:visits','filter:type:1:events']:['go:visits','go:visits','go:visits','filter:type:1:events']
+ let k=kpis(labels.map((s,i)=>[s,['Eye','Users','MousePointerClick','UserRoundCheck'][i],n[i],['次',pilot?'个':'人','次','次'][i],links[i],prevN[i],buckets.map(b=>b.n[i])]))
+ let chart=card('访问趋势',`<div class="legend">${trendLabels().map((s,i)=>btn('legend:'+i,dot(palette[i])+s,hiddenLines.has(i)?'off':'')).join('')}</div><div class="graph"></div>`,seg('trend',['浏览量',pilot?'新开始访问':'访问次数'],st.trend))
+ let donutCard
+ if(!pilot){
+   const visitors=group(rows,v=>v.visitor).map(([,a])=>a[0]);donutCard=card('访客身份分布',donut('访客数 UV',roles,roles.map((_,i)=>visitors.filter(v=>v.r===i).length),roles.map((_,i)=>'filter:r:'+i+':visits'),icon('UserRoundCheck',16)+'当前非游客占比 <b>'+pct(visitors.filter(v=>v.r).length,n[1])+'</b><span class="push">'+more('go:users','用户列表')+'</span>'))
+ }else{
+   const d=audienceSummary
+   donutCard=card('浏览器身份分布'+metricHelp('浏览器身份分布'),donut('浏览器 UV',Metrics.visitorLabels,d.counts,
+     d.counts.map((_,i)=>'filter:segment:'+i+':audience'),
+     '同一浏览器只归一组。'+more('go:audience','查看访客明细')))
+ }
+ exp=[['站点','时间',...labels],...buckets.map(b=>[domain(scope),date(b.t)+' '+clock(b.t),...b.n])]
+ return k+(pilot?audienceStrip()+pilotSummary():'')+columns(chart,donutCard)+comparison()+card('最近访问',table('visits',rows.slice(0,5),true),more('go:visits','全部日志'),'list pad')+card(pilot?'涉及内容的访问数'+metricHelp('涉及内容的访问数'):'最近关注内容',bars(pilot?rows.flatMap(v=>v.products.map(p=>({...v,p}))):rows,v=>v.p,'visits'))
 }
 function bars(a,f,to,key='p'){
  let groups=group(a,f).sort((a,b)=>b[1].length-a[1].length).slice(0,6)
@@ -64,7 +79,7 @@ function bars(a,f,to,key='p'){
 }
 function pipeline(){
  let pending=leads.filter(l=>!l.status),hot=leads.filter(l=>!l.level),won=leads.filter(l=>l.status===2)
- let k=kpis([['活跃线索','BriefcaseBusiness',leads.length,'条','go:leads',0,null,pilot?'按身份、账号和产品去重':'按账户和产品去重'],(pilot?['高意向','Target',hot.length,'条','filter:level:0:leads',0,null,'已确认受理']:['高意向','Target','—','','rules',0,null,'正式申请未接入']),['待跟进','Clock3',pending.length,'条','filter:status:0:leads',0,null,'其中高意向 '+pending.filter(l=>!l.level).length+' 条'],['已转化','BadgeCheck',won.length,'条','filter:status:2:leads',0,null,'转化率 '+pct(won.length,leads.length)]])
+ let k=kpis([['活跃线索','BriefcaseBusiness',leads.length,'条','go:leads',0,null,pilot?'按账号和对象去重':'按账户和产品去重'],(pilot?['高意向','Target',hot.length,'条','filter:level:0:leads',0,null,'已确认受理']:['高意向','Target','—','','rules',0,null,'正式申请未接入']),['待跟进','Clock3',pending.length,'条','filter:status:0:leads',0,null,'其中高意向 '+pending.filter(l=>!l.level).length+' 条'],['已转化','BadgeCheck',won.length,'条','filter:status:2:leads',0,null,'标记占比 '+pct(won.length,leads.length)]])
  exp=exportRows('leads',leads)
  if(!leads.length)return k+card('线索分析',empty('暂未产生符合条件的线索。请使用个人用户或伙伴登录后阅读产品资料。',openSite))
  return k+columns(card('意向产品排行',bars(leads,l=>l.p,'leads')),card('线索跟进状态',donut('线索总数',statuses,statuses.map((_,i)=>leads.filter(l=>l.status===i).length),statuses.map((_,i)=>'filter:status:'+i+':leads'),icon('Info',16)+'仅统计个人用户和生态伙伴')),true)+comparison()+card('优先跟进',table('leads',pending.slice(0,6),true),more('go:leads'),'list')

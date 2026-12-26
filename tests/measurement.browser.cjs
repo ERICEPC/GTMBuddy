@@ -1,0 +1,145 @@
+// Run with node --test tests/measurement.browser.cjs and Playwright + local Chrome.
+const test=require('node:test')
+const assert=require('node:assert/strict')
+const {join}=require('node:path')
+const {chromium}=require('playwright')
+const fixture=require('./metrics-fixture.cjs')
+const dashboard=join(__dirname,'../后台')
+test('live dashboard with local data: drilldown, tooltip, CSV, touch and keyboard',async t=>{
+  const browser=await chromium.launch({channel:process.env.GTM_BROWSER||'chrome'})
+  t.after(()=>browser.close())
+  for(const width of [1440,390]){
+    const page=await browser.newPage({viewport:{width,height:920},hasTouch:width<600})
+    page.setDefaultTimeout(4000)
+    const errors=[]
+    page.on('pageerror',e=>errors.push(e.message))
+    const now=Date.UTC(2026,11,26,4),data=fixture(now)
+    await page.route('**/*',async route=>{
+      const url=new URL(route.request().url())
+      if(url.origin!=='https://metrics.invalid')return route.abort()
+      const path=url.pathname.slice('/gtm/live/'.length)
+      if(path==='api/events')return route.fulfill({json:url.searchParams.get('after')==='0'?data:{...data,events:[]}})
+      if(path==='api/members')return route.fulfill({json:{revision:'mock',accounts:[]}})
+      if(path.startsWith('api/'))return route.abort()
+      return route.fulfill({path:join(dashboard,path||'index.html')})
+    })
+    await page.goto('https://metrics.invalid/gtm/live/#overview?d=7')
+    const screenshot=async name=>{
+      if(process.env.GTM_SHOTS)await page.screenshot({path:join(process.env.GTM_SHOTS,name+'-'+width+'.png')})
+    }
+    try{
+      await page.locator('.kpi').first().waitFor()
+      assert.deepEqual(await page.locator('.kpi .val').allTextContents(),['4次','4个','4次','3次'])
+      assert.deepEqual(await page.locator('.audience-cell b').allTextContents(),['1','3','3','1分35秒'])
+      assert.deepEqual(await page.locator('.pilot-stat b').allTextContents(),['3','3','5','0','1','1'])
+      assert.equal(await page.evaluate(()=>document.body.scrollWidth),width)
+      await screenshot('overview')
+      const bubble=page.locator('.metric-explanation')
+      const uv=page.locator('[data-definition="浏览器 UV"]').first()
+      if(width<600)await uv.tap()
+      else{
+        await uv.hover()
+        await bubble.waitFor()
+        await uv.click()
+      }
+      assert.match(await bubble.innerText(),/换 IP/)
+      assert.equal(await page.locator('h1').innerText(),'访问概览')
+      await screenshot('tooltip')
+      await page.keyboard.press('Escape')
+      assert.ok(await bubble.isHidden())
+      await uv.press('Enter')
+      assert.ok(await bubble.isVisible())
+      await page.keyboard.press('Escape')
+      await page.locator('.kpi [data-act="go:audience"]').click()
+      const rows=page.locator('tbody tr')
+      assert.equal(await rows.count(),4)
+      assert.match(await rows.filter({hasText:'demo-A'}).innerText(),/6分/)
+      const downloaded=page.waitForEvent('download')
+      await page.locator('button[data-act=csv]').click()
+      const file=await downloaded
+      const csv=require('node:fs').readFileSync(await file.path(),'utf8')
+      assert.match(csv,/活跃毫秒/)
+      assert.match(csv,/360000/)
+      assert.match(csv,/报表口径/)
+      await rows.filter({hasText:'demo-D'}).click()
+      assert.equal(await rows.count(),1)
+      await rows.first().click()
+      assert.match(await page.locator('dialog').innerText(),/多个身份/)
+      await page.keyboard.press('Escape')
+      const go=async name=>page.evaluate(name=>navigate(name),name)
+      await go('points')
+      assert.equal(await rows.count(),1)
+      assert.match(await rows.innerText(),/66\.7%/)
+      await screenshot('points')
+      await page.locator('th [data-definition="曝光后点击率"]').click()
+      assert.match(await bubble.innerText(),/匹配访客/)
+      await page.keyboard.press('Escape')
+      await rows.first().click()
+      assert.equal(await rows.count(),9)
+      await page.locator('[data-event-code="element_click"]').first().click()
+      assert.match(await bubble.innerText(),/有效激活/)
+      assert.ok(await page.locator('dialog').isHidden())
+      await page.keyboard.press('Escape')
+      await go('overview')
+      await page.locator('button[data-act=scopePilot]').click()
+      assert.equal(await page.locator('.kpi .val').nth(1).innerText(),'1个')
+      await page.locator('button[data-act=scopePilot]').click()
+      await page.locator('.audience-cell').nth(2).locator('.metric-primary').click()
+      await page.waitForFunction(()=>directoryOnline===true)
+      assert.equal(await rows.count(),3)
+      for(const name of ['visits','users','accounts','materials','journeys','pipeline','leads','sites']){
+        await go(name)
+        assert.ok((await page.locator('h1').innerText()).length>0)
+        assert.equal(await page.evaluate(()=>document.body.scrollWidth),width,name)
+      }
+      assert.deepEqual(errors,[])
+    }catch(e){
+      console.log({width,errors,text:(await page.locator('body').innerText()).slice(-800)})
+      await screenshot('error')
+      throw e
+    }finally{await page.close()}
+  }
+})
+
+test('deployed V1 API: missing signals stay unknown, mixed windows and V2 tooltips reflect the actual sample',async t=>{
+  const browser=await chromium.launch({channel:process.env.GTM_BROWSER||'chrome'})
+  t.after(()=>browser.close())
+  const now=Date.UTC(2026,11,26,4)
+  for(const version of ['V1','V1 + V2','V2']){
+    const page=await browser.newPage({viewport:{width:375,height:820},hasTouch:true})
+    page.setDefaultTimeout(4500)
+    const data=fixture(now)
+    const errors=[]
+    page.on('pageerror',e=>errors.push(e.message))
+    const legacy=e=>version==='V1'||(version==='V1 + V2'&&e.visitor==='demo-A')
+    data.events=data.events.filter(e=>!legacy(e)||e.name!=='content_engaged')
+    for(const e of data.events){
+      if(version==='V1'){delete e.visitorKey;delete e.visitKey;delete e.submissionKey}
+      if(legacy(e))delete e.measurement
+    }
+    if(version==='V1')delete data.browserKey
+    await page.route('**/*',async route=>{
+      const u=new URL(route.request().url())
+      if(u.origin!=='https://metrics.invalid')return route.abort()
+      const path=u.pathname.slice('/gtm/live/'.length)
+      if(path==='api/events')return route.fulfill({json:u.searchParams.get('after')==='0'?data:{...data,events:[]}})
+      if(path.startsWith('api/'))return route.abort()
+      return route.fulfill({path:join(dashboard,path||'index.html')})
+    })
+    await page.goto('https://metrics.invalid/gtm/live/#overview?d=7')
+    await page.locator('.kpi').first().waitFor()
+    assert.ok((await page.locator('.pilot-strip').innerText()).includes('报表 V2 · 采集 '+version))
+    assert.equal(await page.locator('.kpi .val').nth(1).innerText(),'4个')
+    assert.equal(await page.locator('.pilot-stat b').nth(1).innerText(),version==='V1'?'—':version==='V2'?'3':'2')
+    const popup=page.locator('.metric-explanation')
+    await page.locator('[data-definition="平均活跃时长"]').first().tap()
+    assert.equal((await popup.innerText()).includes('本期含 V1 计时'),version!=='V2')
+    await page.keyboard.press('Escape')
+    await page.locator('[data-definition="持续浏览"]').first().tap()
+    assert.equal((await popup.innerText()).includes('横线表示未采集'),version==='V1')
+    await page.keyboard.press('Escape')
+    assert.equal(await page.evaluate(()=>document.body.scrollWidth),375)
+    assert.deepEqual(errors,[])
+    await page.close()
+  }
+})
