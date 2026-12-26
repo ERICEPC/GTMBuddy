@@ -57,6 +57,7 @@ async function init(t,width,custom={}) {
     if(custom.intercept){
       const changed=await custom.intercept(result,u.searchParams);
       if(changed==='abort')return r.abort();
+      if(Number.isInteger(changed))return r.fulfill({status:changed,json:{ok:false}});
       if(changed)return r.fulfill({json:changed})
     }
     return result?r.fulfill({json:result}):r.fulfill({status:400,json:{ok:false}})
@@ -65,7 +66,10 @@ async function init(t,width,custom={}) {
     const data=fixture(now);
     return r.fulfill({json:{...data,events:u.searchParams.get('after')==='0'?data.events:[]}});
   }
-  if(path==='api/members')return r.fulfill({json:{revision:'t',accounts:custom.accounts||[]}});
+  if(path==='api/members'){
+    if(custom.directory)await custom.directory();
+    return r.fulfill({json:{revision:'t',accounts:custom.accounts||[]}});
+  }
   if(path.startsWith('api/'))return r.abort();
   if(!['live/emptyPic.png','live/mascot.png'].includes(path))errors.push('unbundled '+path);
   return r.fulfill({path:join(root,'后台',path)});
@@ -125,8 +129,8 @@ for(const w of [1440,390])test('Cold official HTML, delayed JS, delayed first po
  assert.ok(calls.every(([p])=>p==='api/overview'),JSON.stringify(calls));
  assert.deepEqual(errors,[]);
 });
-test('Missing include and unavailable overview fall back to the verified historical feed',async t=>{
- const {page,gate,api,calls}=await init(t,1100,{noSeed:true,intercept:()=> 'abort'});
+test('Missing include and a removed overview endpoint fall back to the verified historical feed',async t=>{
+ const {page,gate,api,calls}=await init(t,1100,{noSeed:true,intercept:()=>404});
  gate.resolve();api.resolve();await page.locator('.kpi').first().waitFor();
  assert.deepEqual(await values(page),['4次','4个','4次','3次']);
  assert.ok(calls.some(([p])=>p==='api/events'));
@@ -454,4 +458,110 @@ test('Direct behavior entry shows only its summary while the bundle and its pane
  api.resolve();
  await page.locator('body[data-details-ready]').waitFor();
  assert.ok(calls.every(([p,q])=>p==='api/overview'&&q.includes('panel=points')));
+});
+
+for(const [target,hash] of [
+ ['overview','#overview?site=main&d=7&o=0'],
+ ['accounts','#accounts?site=main&d=7&o=0'],
+ ['pipeline','#pipeline?site=main&d=7&o=0'],
+ ['points','#points?site=main&d=7&o=0'],
+ ['custom','#overview?site=main&d=3&o=1'],
+ ['unseeded','#overview?site=main&d=7&o=0']
+])test('An interrupted first request recovers without replaying history · '+target,{timeout:15000},async t=>{
+ let fail=true;
+ const {page,gate,api,calls}=await init(t,target==='accounts'?390:1280,{
+   hash,noSeed:target==='unseeded',accounts:[{uid:'U-alpha',kind:'registered',phone:'1234'}],
+   intercept:()=>{if(fail)return 'abort'}
+ });
+ gate.resolve();api.resolve();
+ const retry=page.getByRole('button',{name:/连接中断/});
+ await retry.waitFor();
+ if(target==='overview')assert.deepEqual(await values(page),['4次','4个','4次','3次']);
+ else {
+   await page.getByText('连接中断，正在重试当前范围',{exact:true}).waitFor();
+   assert.equal(await page.locator('[data-act=csv]').isDisabled(),true);
+ }
+ fail=false;
+ if(target==='accounts')await page.evaluate(()=>window.dispatchEvent(new Event('online')));
+ else if(target!=='unseeded')await retry.click();
+ await page.getByRole('button',{name:/实时 ·/}).waitFor({timeout:6500});
+ if(target==='accounts'){
+   assert.match(page.url(),/#users\?site=main&d=7&o=0&roster=3/);
+   assert.equal(await page.locator('#results tbody tr').count(),1);
+ }
+ if(target==='pipeline')assert.match(page.url(),/#leads\?site=main&d=7&o=0&summary=1/);
+ if(target==='custom')assert.ok(calls.every(([p,q])=>p==='api/overview'&&q.includes('days=3&offset=1')));
+ assert.ok(calls.filter(([p])=>p==='api/overview').length>=2);
+ assert.ok(calls.every(([p])=>['api/overview','api/members'].includes(p)),JSON.stringify(calls));
+});
+test('A directory still in transit is shared across compact retries',{timeout:12000},async t=>{
+ const hold=waitfor();
+ let failed=false;
+ const {page,gate,api,calls}=await init(t,1280,{
+   hash:'#accounts?site=main&d=7&o=0',
+   directory:()=>hold.promise,accounts:[{uid:'U-alpha',kind:'registered',phone:'1234'}],
+   intercept:()=>{if(!failed){failed=true;return 503}}
+ });
+ t.after(()=>hold.resolve());
+ gate.resolve();api.resolve();
+ const retry=page.getByRole('button',{name:/连接中断/});
+ await retry.waitFor();
+ const flight=page.waitForRequest(r=>r.url().includes('api/overview'));
+ await retry.click();await flight;
+ hold.resolve();
+ await page.getByRole('button',{name:/实时 ·/}).waitFor();
+ assert.equal(calls.filter(([p])=>p==='api/members').length,1);
+ assert.ok(!calls.some(([p])=>p==='api/events'));
+});
+test('Repeated 503 responses never fetch the raw stream. A visible tab or manual retry bypasses backoff.',{timeout:16000},async t=>{
+ let status=503;
+ const {page,gate,api,calls}=await init(t,1280,{noSeed:true,intercept:()=>status});
+ gate.resolve();api.resolve();
+ const retry=page.getByRole('button',{name:/连接中断/});
+ await retry.waitFor();
+ const count=()=>calls.filter(([p])=>p==='api/overview').length;
+ const start=count();
+ for(let i=0;i<3;i++){
+   const answered=page.waitForResponse(r=>r.url().includes('api/overview'));
+   await retry.click();await answered;
+   await page.waitForFunction(()=>!QuickReport.canPoll());
+ }
+ assert.equal(count(),start+3);
+ await page.evaluate(()=>Object.defineProperty(document,'hidden',{configurable:true,value:true}));
+ const after=count();
+ await page.evaluate(()=>window.dispatchEvent(new Event('online')));
+ await page.waitForTimeout(2250);
+ assert.equal(count(),after);
+ status=null;
+ await page.evaluate(()=>{delete document.hidden;document.dispatchEvent(new Event('visibilitychange'))});
+ await page.getByRole('button',{name:/实时 ·/}).waitFor();
+ assert.deepEqual(await values(page),['4次','4个','4次','3次']);
+ assert.ok(await page.evaluate(()=>QuickReport.canPoll()));
+ assert.ok(calls.every(([p])=>p==='api/overview'),JSON.stringify(calls));
+});
+test('An interrupted view shows the time of its snapshot and reconciles a real change once after recovery',{timeout:17000},async t=>{
+ let down=false;
+ const {page,gate,api,calls,add}=await init(t,390,{intercept:()=>down?503:null});
+ gate.resolve();api.resolve();
+ await page.locator('body[data-details-ready]').waitFor();
+ const asOf=page.locator('#reportAsOf');
+ assert.equal(await asOf.isVisible(),false);
+ down=true;
+ await page.locator('#syncStatus').click();
+ await asOf.waitFor();
+ assert.match(await asOf.innerText(),/上次更新 12\/26 12:00:00/);
+ assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth));
+ const hit={id:randomUUID(),name:'page_view',at:now-100,visitorKey:tag(5),visitKey:tag(15),view:'new',measurement:2,role:'guest',page:'home'};
+ add(hit);add({...hit,id:randomUUID()});
+ assert.deepEqual(await values(page),['4次','4个','4次','3次']);
+ down=false;
+ await page.evaluate(()=>window.dispatchEvent(new Event('online')));
+ await page.getByRole('button',{name:/实时 ·/}).waitFor();
+ assert.equal(await asOf.isVisible(),false);
+ assert.deepEqual(await values(page),['5次','5个','5次','3次']);
+ const ack=page.waitForResponse(r=>r.url().includes('since='));
+ await page.locator('#syncStatus').click();
+ assert.equal((await (await ack).json()).unchanged,true);
+ assert.deepEqual(await values(page),['5次','5个','5次','3次']);
+ assert.ok(calls.every(([p])=>p==='api/overview'));
 });

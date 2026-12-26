@@ -130,9 +130,23 @@ function syncStatus(){
  if(!status)return
  const pending=pilot&&(!reportReady()||(loadingMore&&!QuickReport.frame))
  status.textContent=online===false?'连接中断 · 重试':QuickReport.frame?.seed?'汇总 · '+clock(readUntil):pending?'正在同步':online?'实时 · '+clock(readUntil||Date.now()/1000+28800):'正在连接'
+ status.removeAttribute('title')
  if(document.documentElement.dataset.firstDataMs){
    const times=[['首屏汇总',document.documentElement.dataset.firstDataMs],['首次绘制',performance.getEntriesByName('first-contentful-paint')[0]?.startTime],['完整概览可操作',document.body.dataset.interactiveMs],['首次更新完成',document.body.dataset.liveMs]]
    status.title=times.filter(([,ms])=>ms).map(([label,ms])=>label+' '+(Number(ms)/1000).toFixed(2)+' 秒').join(' · ')+'。点击立即同步'
+ }
+ const asOf=$('#reportAsOf')
+ if(asOf){
+   asOf.hidden=online!==false||!QuickReport.frame
+   if(!asOf.hidden){
+     const text='上次更新 '+stamp(readUntil)+'，当前数据可能已过期'
+     if(asOf.textContent!==text)asOf.textContent=text
+   }
+ }
+ if(online===false&&QuickReport.allowed()){
+   const note=$('.report-pending [role="status"] strong')
+   if(note)note.textContent='连接中断，正在重试当前范围'
+   status.title=(QuickReport.frame?'当前保留上次同步的数据 · '+clock(readUntil)+'。':'')+'点击立即重试'
  }
  status.style.color=online===false?'#b42318':'#168055'
 }
@@ -148,7 +162,7 @@ async function readEventBatch(url){
  try{
    arm()
    const response=await fetch(url,{cache:'no-store',signal:controller.signal})
-   if(!response.ok)throw Error('event stream unavailable')
+   if(!response.ok)throw Object.assign(Error('event stream unavailable'),{status:response.status})
    if(!pilot||!response.body?.getReader)return await response.json()
    const reader=response.body.getReader(), decoder=new TextDecoder()
    let text=''
