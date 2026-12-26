@@ -12,6 +12,7 @@
   height: calc(100dvh - 60px);
   border: 0;
 }
+.os-materials-frame[hidden] { display: none; }
 
 .os-tools .os-materials-shortcut {
   margin-right: 8px;

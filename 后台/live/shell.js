@@ -36,6 +36,7 @@ function shell(){
 function pagehead(){
  let detail=['profile','report'].includes(st.page),sitesPage=st.page==='sites'
  let tools=sitesPage?openSite:detail?btn('back','返回','btn','ArrowLeft')+btn('print','打印报告','btn primary','Printer'):seg('days',['今日','近 7 天','近 30 天'],st.offset?-1:[1,7,30].indexOf(st.days))+btn('calendar',when(),'btn date','CalendarDays')+btn('csv','导出','btn primary','Download')
+ if(pilot&&nxAvailable()&&st.page==='materials'&&st.f.nxMode==='daily')tools=btn('csv','导出','btn primary','Download')
  return `<div class="row pagehead"><div class="flex"><h1>${pages[st.page][0]}</h1>${btn('sync','同步中…','btn sm','RefreshCw').replace('<button','<button id=syncStatus')}</div><div class="actions">${tools}</div></div>`
 }
 const ch=(title,act='')=>`<div class="ch row"><h2>${title}</h2>${act}</div>`
@@ -60,6 +61,6 @@ function toast(text){$('#toast').textContent=text;clearTimeout(timer);timer=setT
 function filters(){
  let k=st.page,f=st.f,v=k==='visits',u=k==='users'||k==='accounts',l=k==='leads',p=k==='points',e=k==='events'
  const opts=a=>a.map(x=>[x,x]),q=esc(f.q)
- let extra=Object.entries({hour:'两小时起点',uid:'用户',target:'入口',webpage:'页面入口',sid:'访问',flow:'预约流程',result:'结果',version:'版本'}).filter(([key])=>f[key]).map(([key,t])=>btn('clear:'+key,t+(' · '+esc(f[key]))+icon('X',12),'tagbtn')).join('')
+ let extra=(f.nxBucket?btn('clear:nxBucket','本次发布的行为'+icon('X',12),'tagbtn'):'')+Object.entries({hour:'两小时起点',uid:'用户',target:'入口',webpage:'页面入口',sid:'访问',flow:'预约流程',result:'结果',version:'版本'}).filter(([key])=>f[key]).map(([key,t])=>btn('clear:'+key,t+(' · '+esc(f[key]))+icon('X',12),'tagbtn')).join('')
  return `<div class="filters"><label class="ip">${icon('Search',16)}<input type="search" id="q" aria-label="搜索记录" value="${q}" placeholder="${p?(st.metric?'搜索页面名称':'搜索埋点名称'):l?'线索编号、用户、产品':u?(pilot?'用户编号、手机尾号':'账号编号、手机号、单位'):'访问编号、用户、产品'}"></label>${(scope==='all'?select('s','全部站点',sites.map(s=>[s.id,s.host])):'')+(!p?select('r','全部身份',roles.map((x,i)=>[i,x]).filter(([i])=>l?[1,2].includes(i):!u||i)): '')+(!u?select('p','产品或页面',opts(uniq((p?points:events).map(e=>e.v.p)))):'')+(pilot&&e?select('asset','全部资料',Object.entries(assetTitles)):'')+(v?select('ch','进入方式',opts(uniq(rows.map(v=>v.ch)))):e?select('type','全部行为',types):l?select('level','意向等级',levels)+select('status','跟进状态',statuses)+select('owner','负责人',owners):'')}${extra}${btn('reset','重置','link','RefreshCw')}</div>`
 }
