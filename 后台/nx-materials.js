@@ -10,7 +10,7 @@ const nxPreviewId = new RegExp('^p_' + nxUuid + '$')
 const nxJobId = /^[0-9a-f]{64}$/
 const nxCaseId = value => typeof value === 'string' && /^\d{2}$/.test(value)
 const nxVersion = /^v\d+(?:\.\d+){0,7}(?:[-._][A-Za-z0-9]+)?$/i
-const nxExtensions = { onepage:/\.(jpe?g|png)$/i, pdf:/\.pdf$/i, video:/\.mp4$/i, demo:/\.zip$/i, pack:/\.zip$/i }
+const nxExtensions = { onepage:/\.(jpe?g|png)$/i, pdf:/\.(?:pdf|nxpdf\.zip)$/i, video:/\.mp4$/i, demo:/\.zip$/i, pack:/\.zip$/i }
 let nxUploadActive = false
 let nxAccess = null
 
@@ -19,8 +19,10 @@ function nxSetAccess(value) {
   const cases = Object.hasOwn(value,'case_ids') ? value.case_ids : ['01']
   if (!Array.isArray(cases) || !cases.every(nxCaseId)) return null
   return {
+    split:value.split_packages===true,
+    vacant:new Set(Array.isArray(value.draft_ids)?value.draft_ids.filter(nxCaseId):[]),
     cases:new Set(cases), upload:value.upload === true, review:value.review === true,
-    confirm:value.confirm === true, publish:value.publish === true
+    confirm:value.confirm === true, publish:value.publish === true, feishu:value.feishu === true
   }
 }
 
@@ -61,6 +63,9 @@ async function nxTaskAction(op, data, post) {
   const {status,body:task} = await nxFetch({path:'tasks/'+data.id})
   if (status!==200 || !nxSameCase(task,data.caseId) || task.task_id!==data.id) return null
   const path = 'tasks/'+data.id+'/'+op
+  if (op==='recheck' && nxAccess.review && task.needs_recheck===true &&
+      nxPreviewId.test(data.preview_id) && data.preview_id===task.preview_id) return post(path,{preview_id:data.preview_id})
+  if (task.needs_recheck===true) return null
   if (op==='inspect' && nxAccess.review && task.status==='unchanged') return post(path)
   if (op==='freeze' && nxAccess.review && task.status==='draft' &&
       Array.isArray(task.items) && task.items.some(item=>item.diff==='changed')) return post(path)
@@ -68,6 +73,7 @@ async function nxTaskAction(op, data, post) {
       typeof data.reason==='string' && data.reason.trim() && data.reason.trim().length<=256) {
     return post(path,{reason:data.reason.trim()})
   }
+  if (task.draft_case) return null
   const decision=nxDecision(data)
   if (!decision || decision.preview_id!==task.preview_id || decision.digest!==task.digest) return null
   if (op==='publish' && nxAccess.publish && task.status==='confirmed') return post(path,decision)
@@ -83,7 +89,33 @@ async function nxMaterialsRequest(op, data) {
   const post = (path, body = {}) => ({ path, method:'POST', body:JSON.stringify(body), type:'application/json' })
   if (op === 'catalog') return get(op)
   if (op === 'history' && nxCaseId(data.caseId) && nxKinds.includes(data.kind)) return get('history?case_id='+data.caseId+'&kind='+data.kind)
+  if (op==='claim' && nxAccess?.upload && nxAccess.review && nxAccess.vacant.has(data.caseId)) {
+    const body={case_id:data.caseId}
+    for(const [key,max] of Object.entries({title:100,industry:64,scene:80,summary:256})){
+      const value=data[key]
+      if(typeof value!=='string'||(key!=='summary'&&!value.trim())||value.length>max)return null
+      body[key]=value.trim()
+    }
+    return post('drafts',body)
+  }
   if (!nxAccess?.cases.has(data.caseId) || !['upload','review','confirm','publish'].some(role=>nxAccess[role])) return null
+  if (nxAccess.upload && nxAccess.split && typeof data.id==='string' && nxUploadId.test(data.id)) {
+    const path='packages/'+data.id
+    if(data.outer!=null&&(!Number.isSafeInteger(data.outer)||data.outer<0||data.outer>=512))return null
+    if(op==='split')return get(path+(data.outer==null?'':'?outer='+data.outer))
+    if(op==='separate' && nxAccess.cases.has(data.target) && nxKinds.includes(data.kind) &&
+       typeof data.version==='string' && nxVersion.test(data.version) && typeof data.member==='string' &&
+       Number.isInteger(data.index) && data.index>=0 && data.index<512 && nxJobId.test(data.sha256) &&
+       (!data.date||/^\d{4}-\d{2}-\d{2}$/.test(data.date)))return post(path+'/stage',{
+       ...(data.outer!=null&&{outer:data.outer}),index:data.index,member:data.member,kind:data.kind,sha256:data.sha256,case_id:data.target,version:data.version,
+       ...(data.date&&{source_date:data.date})})
+  }
+  if (nxAccess.review && nxAccess.feishu) {
+    if (op==='sourceList') return get('sources/feishu')
+    if (op==='sourceJobRetry' && typeof data.id==='string' && nxJobId.test(data.id))return post('sources/feishu/jobs/'+data.id+'/retry')
+    if (op==='sourceRetry' && typeof data.record==='string' && /^rec[A-Za-z0-9_-]{3,64}$/.test(data.record))
+      return post('sources/feishu/'+data.record+'/retry')
+  }
   if (op === 'tasks' || (nxAccess.upload && (op === 'uploads' || op === 'jobs'))) return get(op)
   if (op === 'submit') {
     const body = nxAccess.upload && await nxJobBody(data)
@@ -100,7 +132,7 @@ async function nxMaterialsRequest(op, data) {
   }
   if (typeof data.id === 'string' && nxTaskId.test(data.id)) {
     if (op === 'task') return get('tasks/'+data.id)
-    if (['inspect','freeze','confirm','reject','publish'].includes(op)) return nxTaskAction(op,data,post)
+    if (['inspect','freeze','recheck','confirm','reject','publish'].includes(op)) return nxTaskAction(op,data,post)
   }
   if (op !== 'upload' || !nxAccess.upload || !(data.file instanceof File) || !Object.hasOwn(nxExtensions,data.kind)) return null
   const { file, kind, version, date } = data
@@ -138,7 +170,8 @@ window.addEventListener('message', async event => {
       if (['uploads','jobs','tasks'].includes(data.op) && Array.isArray(result.body?.items)) {
         result.body={items:result.body.items.filter(item=>nxSameCase(item,params.caseId))}
       }
-      if (['task','inspect','freeze','confirm','reject','publish','upload','submit','retry'].includes(data.op) &&
+      if(data.op==='separate'&&!nxSameCase(result.body,params.target))return reply({status:409})
+      if (['split','claim','task','inspect','freeze','recheck','confirm','reject','publish','upload','submit','retry'].includes(data.op) &&
           !nxSameCase(result.body,params.caseId)) return reply({status:409})
     }
     reply(result)
