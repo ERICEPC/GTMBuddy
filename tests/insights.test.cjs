@@ -47,3 +47,27 @@ test('replay increases viewing time but never double counts coverage',()=>{
   assert.equal(media.ms,15000)
   assert.equal(media.coverage,.1)
 })
+
+test('v2 non-default engagement replaces passive area visibility in lead evidence',()=>{
+  const visible=row('content_view',{measurement:2,surface:'detail'})
+  assert.equal(app.buildLeads([visible]).length,0)
+  assert.equal(app.buildLeads([row('content_engaged',{measurement:2,surface:'detail'})]).length,1)
+  assert.equal(app.buildLeads([row('content_engaged',{surface:'default'})]).length,0)
+})
+
+test('cropped, conflicting, unattributed and split-version pages never manufacture deep evidence',()=>{
+  const read=(unit,data={})=>row('reader_progress',{total:4,unit,ms:2000,...data},unit)
+  for(const data of [{cropped:true},{total:3},{attribution:'unknown'},{release_id:'second'},{variant:'preview'}]){
+    assert.equal(app.buildLeads([read(1),read(2,data)])[0].level,2)
+  }
+})
+
+test('a funnel step needs the right submission, even when display prefixes collide',()=>{
+  const flow=(name,props={})=>row(name,{journey:'one',submission:'abcd1234',...props})
+  const base=[flow('cta_click'),flow('form_view'),flow('form_start'),flow('form_submit',{submissionKey:'key1'})]
+  const result=flow('form_result',{submissionKey:'key2',result:'accepted'})
+  const flags=(rows)=>Array.from(app.journeyRows([...rows].reverse())[0].flags)
+  assert.deepEqual(flags([...base,result]),[true,true,true,true,false])
+  assert.deepEqual(flags([...base,flow('form_submit',{submissionKey:'key2'}),result]),[true,true,true,true,true])
+  assert.deepEqual(flags(base.slice(1).concat(result)),[false,false,false,false,false])
+})
