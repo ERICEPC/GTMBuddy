@@ -76,6 +76,7 @@ function deepEvidence(ev){
  return found
 }
 function aggregate(){
+ if(pilot&&QuickReport.select())return
  const end=base+(1-st.offset)*day,start=end-st.days*day
  const sorted=traffic.filter(e=>mine(e) && e.t>=start-st.days*day && e.t<end+31)
  const now=periodEvents=Metrics.period(sorted,start,end)
@@ -117,7 +118,7 @@ const openSite=pilot?'<a class="btn sm" href="/#/home" target="_blank" rel="noop
 function siteList(){
  if (pilot) return card('官网全站 · 采集状态',summary([
    ['站点',domain()],['数据来源',scopeName()],
-   ['连接状态',online?'已连接':'重试中'],['已读取事件',fmt(raw.length)],
+   ['连接状态',online?'已连接':'重试中'],['已读取事件',fmt(QuickReport.frame?.data.site?.loaded??raw.length)],
    ['累计接收',fmt(meters?.accepted || 0)],['累计重复',fmt(meters?.duplicate || 0)],['累计拒收',fmt(meters?.rejected || 0)],
    ['最后上报',meters?.lastAt?stamp(meters.lastAt/1000+28800):'暂无'],['本机访客编号',browserKey||currentBrowser?'G-'+(browserKey||currentBrowser):'尚未访问'],
    ['统计时区','北京时间'],['同步间隔','2 秒'],['事件保留','60 天']
@@ -127,8 +128,12 @@ function switcher(){if(pilot)return navigate('sites');dialog('站点与环境',b
 function syncStatus(){
  const status=$('#syncStatus')
  if(!status)return
- const pending=pilot&&(!historyReady||loadingMore)
- status.textContent=online===false?'连接中断 · 重试':pending?'正在同步':online?'实时 · '+clock(readUntil||Date.now()/1000+28800):'正在连接'
+ const pending=pilot&&(!reportReady()||(loadingMore&&!QuickReport.frame))
+ status.textContent=online===false?'连接中断 · 重试':QuickReport.frame?.seed?'汇总 · '+clock(readUntil):pending?'正在同步':online?'实时 · '+clock(readUntil||Date.now()/1000+28800):'正在连接'
+ if(document.documentElement.dataset.firstDataMs){
+   const times=[['首屏汇总',document.documentElement.dataset.firstDataMs],['首次绘制',performance.getEntriesByName('first-contentful-paint')[0]?.startTime],['概览可操作',document.body.dataset.interactiveMs],['首次更新完成',document.body.dataset.liveMs]]
+   status.title=times.filter(([,ms])=>ms).map(([label,ms])=>label+' '+(Number(ms)/1000).toFixed(2)+' 秒').join(' · ')+'。点击立即同步'
+ }
  status.style.color=online===false?'#b42318':'#168055'
 }
 // A full history page can exceed 800 KB. A slow but advancing download must not
@@ -157,14 +162,19 @@ async function readEventBatch(url){
  }finally{clearTimeout(timer)}
 }
 let nxRevision = null
-const nxAvailable = () => nxRevision != null
+const nxAvailable = () => QuickReport.frame?!!QuickReport.frame.data.hasNx:nxRevision!=null
 async function syncLive(){
+ if(QuickReport.enabled&&modal.open&&$('#lookup'))return
+ if(QuickReport.allowed())return QuickReport.sync()
+ if(QuickReport.enabled)QuickReport.suspend()
+ if(pilot&&st.page==='nx-materials')return
  if(syncing)return
  syncing=true
  const roster=memberPage()?syncDirectory():null
  try{
    if(pilot && currentBrowser!==browserId()){currentBrowser=browserId();browserKey='';changed=true}
    const data=await readEventBatch(api+'?after='+cursor+(pilot?'&edits='+editCursor:''))
+   if(QuickReport.allowed())return
    if(!Array.isArray(data.events))throw Error('invalid event batch')
    if(pilot&&data.more&&!(data.cursor>cursor||data.editCursor>editCursor))throw Error('stalled cursor')
    if(pilot){
@@ -213,11 +223,14 @@ async function syncLive(){
    if(pilot&&!loadingMore&&!historyReady){historyReady=true;changed=true}
    const today=Math.floor(((data.now||Date.now())/1000+28800)/day)*day
    if(today!==base){base=today;changed=true}
- }catch{if(online!==false)changed=true;online=false}
+ }catch{if(QuickReport.allowed())return;if(online!==false)changed=true;online=false}
  finally{await roster;syncing=false}
  if(pilot&&online&&loadingMore)setTimeout(syncLive,0)
  // A hovered definition must not freeze the startup panel on a stale retry message.
  const pending=$('.report-pending')
+ if(changed&&historyReady&&modal.open&&$('#lookup')){
+   aggregate();search($('#lookup').value)
+ }
  if(changed&&(!metricHelpOpen()||pending)&&!modal.open&&!main.inert&&!document.activeElement.closest('input,textarea,select')){
    const restore=pending&&pinnedMetric&&activeMetric?.dataset.definition
    const focused=restore&&document.activeElement===activeMetric

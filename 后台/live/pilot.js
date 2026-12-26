@@ -19,8 +19,8 @@ async function operatorRequest(action, data) {
 }
 function pilotTools() {
   const scopeLabel = mineOnly ? '只看本机' : '全部访客'
-  const version=historyReady?'报表 V2 · 采集 '+audienceSummary.collection:'报表 V2'
-  const progress=loadingMore?' · 已读取 '+fmt(raw.length)+' 条事件'+(historyReady?'，显示上次完整结果':''):''
+  const version=reportReady()?'报表 V2 · 采集 '+audienceSummary.collection:'报表 V2'
+  const progress=loadingMore&&!QuickReport.frame?' · 已读取 '+fmt(raw.length)+' 条事件'+(historyReady?'，显示上次完整结果':''):''
   return `<div class="pilot-strip"><div><strong>${scopeName()}</strong>
     <span>${scopeLabel}</span><span>${version+progress}</span></div>
     <div class="flex">${btn('scopePilot', mineOnly ? '看全部访客' : '只看本机', 'btn sm')}
@@ -28,13 +28,21 @@ function pilotTools() {
 }
 function pendingReport(){
   const definitions={
+    visits:['访问记录','新开始访问','核验登录次数','前台活跃'],
+    users:['官网注册账号','企业类活跃账号','稳定活跃账号','密码状态'],
+    profile:['本期访问','本期登录账号','控件点击'],
+    events:['涉及浏览器','控件点击','有效悬停','累计悬停'],
+    materials:['资料触达访客','记录阅读时长','视频实播','完整交付记录'],
+    leads:['活跃线索','高意向','待跟进','已转化'],
+    report:['兴趣程度','本期访问'],
+    journeys:['入口点击','表单展示','已受理','已受理待匹配'],
     points:['控件点击','点击访客','曝光访客','未匹配点击','曝光后点击率','页面控件互动率'],
     audience:['浏览器 UV','仅游客','稳定活跃账号','本期登录账号','前台活跃','持续浏览']
   }
   const names=definitions[st.page]||['浏览器 UV','新开始访问','核验登录次数','平均活跃时长','持续浏览','曝光后点击率']
-  const message=online===false?'同步中断，将从上次读完的位置重试':raw.length?'正在同步访问记录':'正在连接官网采集服务'
+  const message=QuickReport.allowed()?'正在读取所选周期的正式汇总':online===false?'同步中断，将从上次读完的位置重试':raw.length?'正在同步访问记录':'正在连接官网采集服务'
   return '<section class="card report-pending"><div role="status"><strong>'+message+
-    '</strong><p>全部批次读完后显示统计结果。等待时可以点 ⓘ 查看口径。</p></div>'+
+    '</strong><p>'+(QuickReport.allowed()?'按北京时间统计，等待时可以点 ⓘ 查看口径。':'全部批次读完后显示统计结果。等待时可以点 ⓘ 查看口径。')+'</p></div>'+
     '<div class="pending-definitions">'+names.map(label=>'<span>'+esc(label)+metricHelp(label)+'</span>').join('')+
     '</div></section>'
 }
@@ -101,7 +109,9 @@ function describePilot(x) {
   return { target: title, detail: notes.filter(Boolean).join(' · ') }
 }
 function pilotSummary() {
-  const count = name => events.filter(e => e.raw.name === name).length
+  const snapshot=QuickReport.frame?.data.counts
+  const names=['content_view','content_engaged','element_click','access_gate','cta_click','form_result']
+  const count = name => snapshot?snapshot[names.indexOf(name)]:events.filter(e => e.raw.name === name).length
   const clicks = count('element_click')
   const results = events.filter(e => e.raw.name === 'form_result' && e.raw.result === 'accepted')
   const data = [
@@ -110,7 +120,7 @@ function pilotSummary() {
     ['控件点击', clicks, 'element_click'],
     ['触发权限限制', count('access_gate'), 'access_gate'],
     ['预约入口点击', count('cta_click'), 'cta_click'],
-    ['受理回执（全身份）', results.length, 'form_result']
+    ['受理回执（全身份）', snapshot?count('form_result'):results.length, 'form_result']
   ]
   return '<div class="pilot-stats">' + data.map(([title,value,key]) =>
     metricTile('pilot-stat',title,fmt(value),key==='form_result' ? 'acceptedForms' : 'filter:type:' + keys.indexOf(key) + ':events')

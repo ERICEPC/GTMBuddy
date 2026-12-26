@@ -33,6 +33,7 @@ const metricText = {
   '页面数':'当前筛选中有控件点击、曝光或悬停的不同页面数。',
   '控件位置':'按站点、页面、对象、区域、动作、目标、适用页签与版本归组。相同业务位置是一个统计单位，不能还原未标记的具体按钮。',
   '涉及浏览器':'按筛选后事件的浏览器标识去重。与完整概览的 UV 可能不同。',
+  '密码状态':'已设置表示官网注册账号已有密码。企业类账号由 Agent OS 管理。横线表示无法确认，不展示实际密码。',
   '官网注册账号':'账号目录中的全量注册存量，不受所选日期限制。仅看本机时限有活动的账号。',
   '企业类活跃账号':'本期有活动且身份为生态伙伴、员工或企业待核验的稳定账号数。',
   '本期访问':'该账号有记录的访问数。游客操作不会因后来登录而归到这个账号。',
@@ -151,7 +152,7 @@ function audienceStrip(){
     ['本期登录账号',fmt(a.loginAccounts),'filter:signed:1:users'],
     ['平均活跃时长',displayDuration(a.avg),'go:audience']
   ]
-  const note=['已计时 '+a.timed+' / '+a.people.length+' 个浏览器',a.sessions?'另有 '+a.sessions+' 个临时登录身份':'',
+  const note=['已计时 '+a.timed+' / '+(a.size??a.people.length)+' 个浏览器',a.sessions?'另有 '+a.sessions+' 个临时登录身份':'',
     a.legacy?'含旧版计时，无法还原当时焦点':'',!a.measured?'持续浏览未采集，显示为横线':a.collection==='V1 + V2'?'持续浏览仅含 V2 记录':''].filter(Boolean)
   return '<section class="audience-strip"><div>'+cards.map(c=>metricTile('audience-cell',...c)).join('')+
     '</div><p>'+esc(note.join('　·　'))+'</p></section>'
@@ -199,7 +200,7 @@ function placeMetricHelp(){
 }
 function measurementNote(label,code){
   const s=audienceSummary
-  if(!historyReady)return '同步完成后，可在页面顶部核对采集版本。V1 数据无法补算 V2 新增的信号。'
+  if(!reportReady())return '同步完成后，可在页面顶部核对采集版本。V1 数据无法补算 V2 新增的信号。'
   if(!s || !s.collection.startsWith('V1'))return ''
   if(['平均活跃时长','前台活跃'].includes(label)||code==='view_active')
     return '本期含 V1 计时。鼠标移动、自动滚动或视频卡顿可能延长计时，无法还原实际阅读时间。'

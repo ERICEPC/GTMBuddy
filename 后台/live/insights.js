@@ -46,7 +46,7 @@ function mediaCards(items) {
    return '<div><b>'+esc(x.p)+' · '+assetTitles[x.tab]+' · '+esc(x.edition)+'</b><small>'+ (detail.join('　')||'已记录资料展示')+'</small></div>'
  }).join('')+'</div>'
 }
-function buildLeads(now) {
+function buildLeads(now,related=rows) {
  const qualified=now.filter(e=>[1,2].includes(e.v.r)&&e.v.uid.startsWith('U-')&&e.raw.obj&&shown(e))
  const output=[]
  for (const [key,list] of group(qualified,e=>e.v.uid+'_'+e.raw.obj)) {
@@ -60,7 +60,7 @@ function buildLeads(now) {
    const lead={...a[0],id,a,ev:[...list].reverse(),t:evidence.at(-1).t,days,deep,level,
      evidence:[...evidence].reverse(),n:a.length,rev:0,status:0,owner:0,notes:[],...updates[id]}
    output.push(lead)
-   for (const v of rows) if(v.uid===lead.uid&&v.p===lead.p)v.lid=id
+   for (const v of related) if(v.uid===lead.uid&&v.p===lead.p)v.lid=id
  }
  return output.sort((a,b)=>a.level-b.level||b.t-a.t)
 }
