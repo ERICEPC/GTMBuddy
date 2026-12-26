@@ -30,6 +30,7 @@ function render(reset=false){
  exp=[];visible=[]
  if(showMaterialsPanel(main,content,k==='nx-materials'))return
  if(k==='sites')html=siteList()
+ else if(pilot&&!historyReady&&!memberPage())html=pendingReport()
  else if(pilot&&['users','accounts'].includes(k))html=memberList()
  else if(pilot&&k==='profile'){
    obj=users.find(v=>v.id===st.id)
@@ -47,6 +48,8 @@ function render(reset=false){
  if($('#results'))renderTable()
  if(pilot&&k==='materials'&&nxAvailable()&&typeof nxReport!=='undefined'&&$('[data-act=csv]'))$('[data-act=csv]').disabled=exp.length<2
  else if(!rows.length&&!(pilot&&['users','accounts'].includes(k))&&$('[data-act=csv]'))$('[data-act=csv]').disabled=true
+ if(pilot&&(!historyReady||loadingMore)&&$('[data-act=csv]'))$('[data-act=csv]').disabled=true
+ if(!pilot||historyReady)loadReportArtwork()
  draw();syncStatus();if(reset)content.animate([{opacity:.65},{opacity:1}],{duration:150})
 }
 function filter(key,value){if(['p','asset'].includes(key))delete st.f.version;if(value==='')delete st.f[key];else st.f[key]=value;st.num=1;render();remember()}

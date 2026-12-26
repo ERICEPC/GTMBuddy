@@ -29,7 +29,7 @@ function mergeMembers(active,accounts,onlyDevice){
 async function syncDirectory(){
  try{
   const r=await fetch(collector+'members?revision='+encodeURIComponent(directoryRevision),
-    {cache:'no-store',signal:AbortSignal.timeout(3500)})
+    {cache:'no-store',signal:AbortSignal.timeout(30000)})
   if(!r.ok)throw Error()
   const data=await r.json()
   if(!data.revision)throw Error()
@@ -66,9 +66,9 @@ function memberList(){
   directoryOnline===null?'正在同步官网账号…':hint
  const actions=credentials?link('go:users','用户列表'):seg('roster',['全部用户','官网注册','本期活跃'],st.roster||0)
  return card(credentials?'登录账号与密码状态':'账号与访问','<div class="roster-info"><div class="metricline">'+
-  info(mineOnly?'本机活跃的注册账号':'官网注册账号',directoryRevision?fmt(registered):'—')+
-  info('企业类活跃账号',online===true?fmt(corporate):'—')+
-  info('稳定活跃账号',online===true?fmt((credentials?accountRows(users):users).filter(v=>v.n&&v.stable).length):'—')+
+  info(mineOnly?'本机活跃的注册账号':'官网注册账号',directoryRevision&&(!mineOnly||historyReady)?fmt(registered):'—')+
+  info('企业类活跃账号',online===true&&historyReady?fmt(corporate):'—')+
+  info('稳定活跃账号',online===true&&historyReady?fmt((credentials?accountRows(users):users).filter(v=>v.n&&v.stable).length):'—')+
   '</div><p class="roster-caption" role="status">'+esc(status)+'</p></div>'+
   filters()+'<div id="results"></div>',actions,'list roster')
 }
