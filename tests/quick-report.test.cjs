@@ -1,0 +1,33 @@
+'use strict';
+const {test}=require('node:test');
+const assert=require('node:assert/strict');
+const {join}=require('node:path');
+const {readFileSync}=require('node:fs');
+const {createHash}=require('node:crypto');
+const {Script}=require('node:vm');
+const {build}=require('../deploy/build-live.cjs');
+const root=join(__dirname,'..');
+const hash=(s,format='hex')=>createHash('sha256').update(s).digest(format);
+
+test('Official dashboard gets one versioned script, a pinned first paint and one private aggregate include',()=>{
+  const {html,asset,js,files,csp}=build(root);
+  const config=readFileSync(join(root,'deploy/allfde-gtmbuddy.conf'),'utf8');
+  assert.equal(asset,'live/dashboard-'+hash(js).slice(0,20)+'.js');
+  assert.equal(build(root).html,html);
+  assert.ok(files.includes('live/nx-report.js'));
+  assert.equal(html.match(/<script[^>]+src=/g).length,1);
+  assert.equal(html.match(/<!--# include /g).length,1);
+  assert.ok(html.indexOf('id="gtm-seed"')<html.indexOf('gtm-first-data'));
+  assert.match(html,/<!--# include virtual="\/gtm\/live\/api\/overview\?panel=init" -->/);
+  assert.ok(html.includes('<script defer src="'+asset+'"></script>'));
+  assert.ok(html.includes('<link rel="preload" as="script" href="'+asset+'">'));
+  assert.doesNotMatch(html,/<link rel="stylesheet"|data:image\/png/);
+  const first=html.match(/<script>(.*?)<\/script>/s)[1];
+  assert.equal(csp,'sha256-'+hash(first,'base64'));
+  assert.ok(config.includes("script-src 'self' '"+csp+"'"));
+  assert.equal(config.match(/\bssi on;/g).length,1);
+  assert.ok(config.includes('set $gtm_cache "private, no-store"'));
+  assert.match(config,/dashboard-\[a-f0-9\]\{20\}/);
+  assert.doesNotMatch(first,/innerHTML|localStorage|sessionStorage|document\.cookie/);
+  new Script(first);new Script(js);
+});

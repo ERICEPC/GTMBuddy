@@ -30,16 +30,17 @@ function render(reset=false){
  if(reset){hiddenLines.clear();shell()}
  let k=st.page,html='',obj
  exp=[];visible=[]
- if(showMaterialsPanel(main,content,k==='nx-materials'))return
- if(k==='sites')html=siteList()
- else if(pilot&&!historyReady&&!memberPage())html=pendingReport()
+ if(showMaterialsPanel(main,content,k==='nx-materials')){QuickReport.rendered();return}
+ const noVisits=QuickReport.frame?!QuickReport.frame.data.total[1]:!rows.length
+ if(k==='sites')html=QuickReport.allowed()&&!reportReady()?pendingReport():siteList()
+ else if(pilot&&!reportReady()&&!memberPage())html=pendingReport()
  else if(pilot&&['users','accounts'].includes(k))html=memberList()
  else if(pilot&&k==='profile'){
    obj=users.find(v=>v.id===st.id)
    html=obj?profile(obj):directoryOnline===null?empty('正在同步账号…'):empty('当前范围内未找到账号',link('go:users','返回用户列表'))
  }
  else if(pilot&&k==='materials'&&nxAvailable()&&typeof nxReport!=='undefined')html=nxReport.report()
- else if(!rows.length)html=card('官网访问',empty(online===false?'官网采集服务未连接，正在重试':online?(pilot?'当前范围尚无访问。打开官网后，稍等几秒即可查看新记录。':'所选时间暂无访问。打开测试官网后，记录将在几秒内出现。'):'正在连接采集服务…',openSite))
+ else if(noVisits)html=card('官网访问',empty(online===false?'官网采集服务未连接，正在重试':online?(pilot?'当前范围尚无访问。打开官网后，稍等几秒即可查看新记录。':'所选时间暂无访问。打开测试官网后，记录将在几秒内出现。'):'正在连接采集服务…',openSite))
  else if(pilot&&k==='materials')html=materialsView()
  else if(pilot&&k==='journeys')html=journeysView()
  else if(k==='overview')html=overview()
@@ -49,13 +50,16 @@ function render(reset=false){
  content.innerHTML=pagehead()+(pilot?pilotTools():'')+html
  if($('#results'))renderTable()
  if(pilot&&k==='materials'&&nxAvailable()&&typeof nxReport!=='undefined'&&$('[data-act=csv]'))$('[data-act=csv]').disabled=exp.length<2
- else if(!rows.length&&!(pilot&&['users','accounts'].includes(k))&&$('[data-act=csv]'))$('[data-act=csv]').disabled=true
- if(pilot&&(!historyReady||loadingMore)&&$('[data-act=csv]'))$('[data-act=csv]').disabled=true
- if(!pilot||historyReady)loadReportArtwork()
+ else if(noVisits&&!(pilot&&['users','accounts'].includes(k))&&$('[data-act=csv]'))$('[data-act=csv]').disabled=true
+ if(pilot&&(!reportReady()||(loadingMore&&!QuickReport.frame))&&$('[data-act=csv]'))$('[data-act=csv]').disabled=true
+ if(!pilot||historyReady||(QuickReport.frame&&!QuickReport.frame.seed))loadReportArtwork()
+ QuickReport.rendered()
+ if(reset&&QuickReport.enabled)QuickReport.schedule()
  draw();syncStatus();if(reset)content.animate([{opacity:.65},{opacity:1}],{duration:150})
 }
-function filter(key,value){if(['p','asset'].includes(key))delete st.f.version;if(value==='')delete st.f[key];else st.f[key]=value;st.num=1;render();remember()}
+function filter(key,value){if(['p','asset'].includes(key))delete st.f.version;if(value==='')delete st.f[key];else st.f[key]=value;st.num=1;QuickReport.refreshFilter();render();remember()}
 function search(q=''){
+ if(pilot&&!historyReady){$('#findings').innerHTML='<p class="hint">正在同步用于搜索的明细…</p>';return}
  let needle=q.trim().toLowerCase(),items=[]
  for(let [a,arr] of [['visit',rows],['profile',users],['report',leads]]){
  let out=arr.filter(v=>[v.uid,v.p,v.phone,v.id,v.org].join(' ').toLowerCase().includes(needle)).slice(0,3)
@@ -81,6 +85,7 @@ function csv(comparing=false,review){
 function findNav(){if(innerWidth<=800)menu(true);document.body.classList.remove('os-compact');shell();$('#navq').focus()}
 function act(key){
  let [a,x,y,z]=key.split(':')
+ if(a==='nxTrace'&&QuickReport.frame)return QuickReport.openTrace(x)
  if(pilot&&a.startsWith('nx')&&typeof nxReport!=='undefined'){nxReport.act(a,x);return}
  switch(a){
  case 'menu':menu(!side.classList.contains('os-open'));break
@@ -88,12 +93,13 @@ function act(key){
  case 'findnav':findNav();break
  case 'mini':document.body.classList.toggle('os-compact');shell();break
  case 'go':navigate(x);break
- case 'close':modal.close();break
+ case 'close':QuickReport.closeVisit();modal.close();break
  case 'acceptedForms':navigate('events',{type:keys.indexOf('form_result'),result:'accepted'});break
  case 'flowEvents':navigate('events',{flow:x});break
  case 'materialEvents':navigate('events',{material:x});break
  case 'roster':st.roster=+x;st.num=1;st.f={};render();remember();break
  case 'scopePilot':
+   QuickReport.schedule()
    mineOnly=!mineOnly
    if(currentBrowser!==browserId())browserKey=''
    currentBrowser=browserId()
@@ -118,13 +124,15 @@ function act(key){
  case 'filter':navigate(z,{...(st.page==='points'&&z==='events'?{p:st.f.p,s:st.f.s}:{}),[x]:y});break
  case 'clear':filter(x,'');break
  case 'log':filter('login',+x?'1':'');break
- case 'reset':st.f={};st.sort='';st.num=1;render();remember();break
+ case 'reset':st.f={};st.sort='';st.num=1;QuickReport.refreshFilter();render();remember();break
  case 'num':st.num=+x;renderTable();remember();scrollTo(0,0);break
  case 'sort':st.dir=st.sort===x?-st.dir:-1;st.sort=x;st.num=1;renderTable();remember();break
  case 'compare':csv(true);break
  case 'csv':csv();break
  case 'print':window.print();break
- case 'search':dialog('搜索访问、用户和线索','<label><input type="search" id="lookup" placeholder="搜索编号、手机号尾号或产品"></label><p>'+siteName()+' · '+when()+'</p><div id="findings"></div>');search();$('#lookup').focus();break
+ case 'search':
+   if(QuickReport.enabled){QuickReport.disable();aggregate();QuickReport.schedule()}
+   dialog('搜索访问、用户和线索','<label><input type="search" id="lookup" placeholder="搜索编号、手机号尾号或产品"></label><p>'+siteName()+' · '+when()+'</p><div id="findings"></div>');search();$('#lookup').focus();break
  case 'rules':dialog('意向判定规则',rulesText);break
  case 'account':navigate('sites');break
  case 'help':

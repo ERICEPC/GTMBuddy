@@ -2,8 +2,9 @@ function timeline(a,highlight,full=false){
  return `<div class="timeline">${a.map(e=>`<div class="event ${highlight===e.raw.id?'focusEvent':''}"><time>${full?stamp(e.t).slice(0,5)+'<br>':''}${clock(e.t)}</time><div class="trail"></div><div><b>${types[e.type]} · ${e.target}</b><p>${[e.detail,e.sec?dur(e.sec):'',full?link('visit:'+e.v.id+':'+e.raw.id,e.v.id):e.v.p,roles[e.v.r]].filter(Boolean).join('　')}</p>${pilot&&typeof nxReport!=='undefined'?nxReport.trace(e.raw):''}</div></div>`).join('')}</div>`
 }
 const person=v=>`<div class="person flex"><span class="avatar av${v.r}">${icon(v.r===2?'Building2':'UserRound',24)}</span><div><h2>${userName(v)}　${role(v.r)}</h2><p class="sublines">${v.uid}　·　${esc(domain(v.site))}</p></div></div>`
-function visit(id,at){
- let v=rows.find(x=>x.id===id);if(!v)return
+function visit(id,at,detail){
+ if(QuickReport.frame&&!detail)return QuickReport.openVisit(id,at)
+ let v=detail||rows.find(x=>x.id===id);if(!v)return
  popup('访问详情 · '+v.id,person(v)+(pilot&&v.identities.length>1?'<p class="metric-guide">本次访问包含多个身份，上方为最后身份。每个行为按发生时的身份记录。</p>':'')+summary([['访问时间',stamp(v.t)],[pilot?'前台活跃':'停留时长',pilot?durationCell(v.duration,v.legacy):dur(v.end-v.t)],['登录时间',v.login?stamp(v.login):v.r?'沿用登录态':'—'],['进入方式 / 设备',v.ch+' · '+v.device],['涉及内容',v.products.join('、')||v.p],['页面浏览',v.pv+' 次']])+(pilot?visitMetrics(v):'')+ch('访问轨迹',link('filter:sid:'+id+':events','查看全部行为'))+timeline(v.ev,at),btn('close','关闭')+(v.r?btn('profile:'+v.uid,'用户画像'):'')+(v.lid?btn('report:'+v.lid,'线索分析','btn primary','ArrowUpRight'):''))
  if(at)$('.focusEvent')?.scrollIntoView({block:'center'})
 }

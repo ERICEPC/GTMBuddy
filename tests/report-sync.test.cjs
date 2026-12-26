@@ -59,11 +59,12 @@ test('Report entry only uses existing same-origin scripts and unchanged, deferre
    assert.equal(png.subarray(-8).toString('hex'),'49454e44ae426082')
  }
 })
-test('Only the events feed gains API compression, with identical upstream and logging settings',()=>{
+test('Both report feeds use compression with identical upstream and logging settings',()=>{
  const config=read('deploy/allfde-gtmbuddy.conf')
  const block=header=>config.split(header+' {\n')[1].split('\n}')[0].split('\n')
  const events=block('location = /gtm/live/api/events'), other=block('location ^~ /gtm/live/api/')
  assert.deepEqual(events.filter(s=>!s.trim().startsWith('gzip')),other)
  assert.ok(events.some(x=>x.includes('gzip_types application/json;')))
- assert.equal(config.split('gzip_types application/json;').length-1,1)
+ assert.deepEqual(block('location = /gtm/live/api/overview'),events)
+ assert.equal(config.split('gzip_types application/json;').length-1,2)
 })

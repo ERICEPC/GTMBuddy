@@ -1,0 +1,246 @@
+'use strict';
+const {join}=require('node:path');
+const {readFileSync}=require('node:fs');
+const {test}=require('node:test');
+const assert=require('node:assert/strict');
+const {DatabaseSync}=require('node:sqlite');
+const {randomUUID}=require('node:crypto');
+const {chromium}=require('playwright');
+const root=join(__dirname,'..'),site=process.env.ALLFDE_WEB_ROOT;
+assert.ok(site,'Set ALLFDE_WEB_ROOT to the local allFDE application, as described in README.md');
+const {createOverview}=require(join(site,'bff/platform/gtm-overview'));
+const {build}=require(join(root,'deploy/build-live.cjs'));
+const fixture=require(join(root,'tests/metrics-fixture.cjs'));
+const {html,asset,js}=build(root);
+const conf=readFileSync(join(root,'deploy/allfde-gtmbuddy.conf'),'utf8');
+const policy=conf.split('location ^~ /gtm/live/ {').at(-1).match(/Content-Security-Policy "([^"]+)"/)[1];
+const now=Date.UTC(2026,11,26,4);
+const origin='https://metrics.invalid/gtm/live/';
+const tag=n=>String(n).padStart(20,'0');
+const waitfor=()=>{let resolve;const promise=new Promise(r=>resolve=r);return {resolve,promise}};
+const values=page=>page.locator('.kpi .val').allTextContents();
+async function init(t,width,custom={}) {
+ const fixtureDb=new DatabaseSync(':memory:');
+ fixtureDb.exec('create table entries (seq integer primary key,qa integer,at integer,data text)');
+ const ins=fixtureDb.prepare('insert into entries(qa,at,data) values(0,?,?)');
+ const add=e=>{ins.run(e.at,JSON.stringify(e))};
+ for(const row of fixture(now).events) {
+   const n='ABCD'.indexOf(row.visitorKey.at(-1))+1;
+   add({...row,visitKey:tag(n+10),visitorKey:tag(n)});
+ }
+ const model=createOverview(fixtureDb,x=>JSON.parse(x.data));
+ const req=(q)=>model.get(new URLSearchParams(q),tag(1),now);
+ const seed=req('panel=init');
+ assert.equal(seed.presets[7].total[1],4);
+ const index=html.replace(/<!--# include .*?-->/,custom.noSeed?'':JSON.stringify(seed));
+ const chrome=await chromium.launch({channel:'chrome',args:['--disable-background-networking','--no-proxy-server','--host-resolver-rules=MAP * ~NOTFOUND']});
+ const page=await chrome.newPage({viewport:{width,height:930},hasTouch:width<500});
+ page.setDefaultTimeout(4500);
+ const errors=[],calls=[],responses=[],externals=[];
+ const gate=waitfor(),api=waitfor();
+ t.after(async()=>{gate.resolve();api.resolve();await chrome.close();fixtureDb.close();assert.deepEqual(externals,[]);assert.deepEqual(errors,[])});
+ page.on('pageerror',e=>errors.push(e.message));
+ page.on('console',m=>{if(m.type()==='error'&&/violates|Uncaught/.test(m.text()))errors.push(m.text().slice(0,93))});
+ let pagePath=origin+(custom.hash||'#overview?site=main&d=7&o=0');
+ await page.route('**/*',async r=>{
+  const u=new URL(r.request().url());
+  if(!u.href.startsWith(origin)){externals.push(u.origin);return r.abort()}
+  const path=u.pathname.slice('/gtm/live/'.length);
+  if(!path)return r.fulfill({contentType:'text/html',body:index,headers:{'Content-Security-Policy':policy}});
+  if(path===asset){await gate.promise;return r.fulfill({contentType:'application/javascript',body:js})}
+  if(path.startsWith('api/'))calls.push([path,u.search]);
+  if(path==='api/overview'){
+    await api.promise;
+    const result=req(u.search);
+    responses.push(result);
+    if(custom.intercept){
+      const changed=await custom.intercept(result,u.searchParams);
+      if(changed==='abort')return r.abort();
+      if(changed)return r.fulfill({json:changed})
+    }
+    return result?r.fulfill({json:result}):r.fulfill({status:400,json:{ok:false}})
+  }
+  if(path==='api/events'){
+    if(custom.detail)await custom.detail();
+    const data=fixture(now);
+    return r.fulfill({json:{...data,events:u.searchParams.get('after')==='0'?data.events:[]}});
+  }
+  if(path==='api/members')return r.fulfill({json:{revision:'t',accounts:[]}});
+  if(path.startsWith('api/'))return r.abort();
+  if(!['live/emptyPic.png','live/mascot.png'].includes(path))errors.push('unbundled '+path);
+  return r.fulfill({path:join(root,'后台',path)});
+ });
+ await page.goto(pagePath,{waitUntil:'commit'});
+ return {page,req,gate,api,calls,responses,add,model,fixtureDb,errors};
+}
+for(const w of [1440,390])test('Cold official HTML, delayed JS, delayed first poll, changed facts, mine, drill and visits '+w,async t=>{
+ const {page,gate,api,calls,responses,add,model,errors}=await init(t,w);
+ await page.locator('#gtm-cover:not([hidden])').waitFor();
+ assert.deepEqual(await page.locator('#gtm-cover .quick-kpis b').allTextContents(),['4次','4个','4次','3次']);
+ assert.match(await page.locator('#gtm-cover').innerText(),/1分35秒/);
+ assert.equal(await page.locator('#gtm-cover').evaluate(el=>el.scrollWidth),w);
+ assert.equal(calls.length,0);
+ await page.getByRole('button',{name:'今日',exact:true}).click();
+ assert.equal(await page.locator('#gtm-cover .quick-kpis b').nth(1).innerText(),'0个');
+ await page.getByRole('button',{name:'近 7 天',exact:true}).click();
+ assert.equal(await page.locator('#gtm-cover .quick-kpis b').nth(1).innerText(),'4个');
+ gate.resolve();
+ await page.locator('.kpi').first().waitFor();
+ assert.deepEqual(await values(page),['4次','4个','4次','3次']);
+ assert.equal(await page.locator('#gtm-cover').count(),0);
+ assert.equal(await page.getByRole('button',{name:'导出'}).isEnabled(),true);
+ api.resolve();
+ await page.locator('body[data-details-ready="true"]').waitFor();
+ assert.equal(await page.locator('.audience-strip b').nth(3).innerText(),'1分35秒');
+ assert.equal(await page.locator('body').evaluate(el=>el.scrollWidth),w);
+ assert.match(await page.locator('#syncStatus').getAttribute('title'),/首屏汇总 .*概览可操作 .*首次更新完成/);
+ await Promise.all([page.waitForResponse(r=>r.url().includes('since='),{timeout:5000}),page.locator('#syncStatus').click()]);
+ assert.ok(responses.some(r=>r?.unchanged));
+ add({id:randomUUID(),name:'page_view',at:now-100,visitorKey:tag(5),visitKey:tag(15),view:'new',measurement:2,role:'guest',page:'home'});
+ await page.locator('#syncStatus').click();
+ await page.getByRole('button',{name:'浏览器 UV 5个'}).waitFor();
+ assert.ok(responses.some(x=>x?.patch?.total?.[1]===5));
+ assert.deepEqual(await values(page),['5次','5个','5次','3次']);
+ await page.getByRole('button',{name:'只看本机'}).click();
+ await page.getByRole('button',{name:'浏览器 UV 1个'}).waitFor();
+ assert.deepEqual(await values(page),['1次','1个','1次','1次']);
+ await page.getByRole('button',{name:'看全部访客'}).click();
+ await page.getByRole('button',{name:'浏览器 UV 5个'}).click();
+ await page.locator('#results tbody tr').first().waitFor();
+ assert.equal(await page.locator('#results tbody tr').count(),5);
+ await page.locator('#results tbody tr').first().click();
+ await page.locator('#results tbody tr').first().waitFor();
+ assert.equal(await page.locator('#results tbody tr').count(),1);
+ await page.locator('#results tbody tr').first().click();
+ await page.locator('dialog .timeline').waitFor();
+ assert.equal(await page.locator('dialog .timeline .event').count(),1);
+ await page.keyboard.press('Escape');
+ await page.goBack();
+ await page.goBack();
+ await page.getByRole('button',{name:'浏览器 UV 5个'}).waitFor();
+ await page.getByRole('button',{name:'今日',exact:true}).click();
+ await page.getByRole('button',{name:'浏览器 UV 1个'}).waitFor();
+ await page.getByRole('button',{name:'近 30 天',exact:true}).click();
+ await page.getByRole('button',{name:'浏览器 UV 5个'}).waitFor();
+ assert.ok(calls.every(([p])=>p==='api/overview'),JSON.stringify(calls));
+ assert.deepEqual(errors,[]);
+});
+test('Missing include and unavailable overview fall back to the verified historical feed',async t=>{
+ const {page,gate,api,calls}=await init(t,1100,{noSeed:true,intercept:()=> 'abort'});
+ gate.resolve();api.resolve();await page.locator('.kpi').first().waitFor();
+ assert.deepEqual(await values(page),['4次','4个','4次','3次']);
+ assert.ok(calls.some(([p])=>p==='api/events'));
+});
+test('Non-overview deep links and custom offsets never show a wrong default snapshot',async t=>{
+ const {page,gate,api,calls}=await init(t,1100,{hash:'#overview?site=main&d=1&o=1'});
+ await page.locator('#gtm-seed').waitFor({state:'attached'});
+ assert.equal(await page.locator('#gtm-cover').isVisible(),false);
+ gate.resolve();api.resolve();
+ await page.locator('.kpi').first().waitFor();
+ assert.deepEqual(await values(page),['4次','4个','4次','3次']);
+ assert.ok(calls.every(([p])=>p==='api/overview'));
+});
+test('A missing acknowledgement keeps valid data. A rejected base forces a compact resync.', async t=>{
+ let mode='normal';
+ const {page,gate,api,calls,add}=await init(t,1280,{intercept:(r,q)=>{
+   if(mode==='offline')return 'abort';
+   if(mode==='wrong')return {...r,base:'wrong',unchanged:false,patch:{total:[700,500,300,100]}};
+ }});
+ gate.resolve();api.resolve();
+ await page.locator('body[data-details-ready]').waitFor();
+ const report=()=>page.locator('#syncStatus').click();
+ for(const m of ['offline','wrong']){
+   mode=m;
+   await report();
+   await page.getByRole('button',{name:/连接中断/}).waitFor();
+   assert.deepEqual(await values(page),['4次','4个','4次','3次']);
+   mode='normal';
+   await report();
+   await page.getByRole('button',{name:/实时 ·/}).waitFor();
+   assert.equal(calls.at(-1)[1].includes('since='),false);
+ }
+ assert.ok(calls.every(([p])=>p==='api/overview'));
+});
+test('Rapid date changes, visitor deltas and event drill-through never replay the global stream',{timeout:20000}, async t=>{
+ const slow=waitfor(),began=waitfor();
+ const {page,gate,api,calls,add,responses,req}=await init(t,1440,{intercept:async(r,q)=>{
+   if(q.get('days')==='1'){began.resolve();await slow.promise;}
+ }});
+ t.after(()=>slow.resolve());
+ gate.resolve();api.resolve();
+ await page.locator('body[data-details-ready]').waitFor();
+ const pick=name=>page.getByRole('button',{name,exact:true});
+ await pick('今日').click();
+ await began.promise;
+ await pick('近 30 天').click();
+ await page.getByRole('button',{name:/实时 ·/}).waitFor();
+ const delayed=page.waitForResponse(r=>r.url().includes('days=1&'));
+ slow.resolve();
+ await (await delayed).finished();
+ assert.deepEqual(await values(page),['4次','4个','4次','3次']);
+ await pick('浏览器 UV 4个').click();
+ await page.locator('#results tbody tr').first().waitFor();
+ add({name:'page_view',view:'fresh',at:now-1,visitorKey:tag(1),visitKey:tag(11),role:'guest',page:'buddies',measurement:2,id:randomUUID()});
+ await page.locator('#syncStatus').click();
+ await page.locator('#results tbody tr').first().getByText(tag(1),{exact:true}).waitFor();
+ assert.equal(await page.locator('#results tbody tr').count(),4);
+ assert.ok(responses.some(r=>r?.lists?.people?.put.length===1));
+ await page.goBack();
+ await page.getByRole('button',{name:'浏览量 PV 5次'}).waitFor();
+ for(const [button,n] of [['浏览量 PV 5次',5],['核验登录次数 3次',3],['持续浏览 3',3],['控件点击 '+req('days=30').data.counts[2],req('days=30').data.counts[2]]]){
+   await pick(button).click();
+   await page.locator('#results tbody tr').first().waitFor();
+   assert.equal(await page.locator('#results tbody tr').count(),n);
+   await page.locator('#results tbody tr').first().click();
+   await page.locator('dialog .timeline .focusEvent').waitFor();
+   await page.keyboard.press('Escape');
+   await page.goBack();
+   await page.locator('.kpi').first().waitFor();
+ }
+ await page.locator('.os-scope').click();
+ await page.locator('small').filter({hasText:'已读取事件'}).first().waitFor();
+ assert.ok(calls.every(([p])=>p==='api/overview'),JSON.stringify(calls));
+});
+
+test('Account lists request compact activity plus the existing directory. Returning during a detailed read stays responsive.',{timeout:15000},async t=>{
+ const progress=waitfor(),bulk=waitfor();
+ const {page,gate,api,calls,req}=await init(t,1440,{detail:async()=>{progress.resolve();await bulk.promise}});
+ t.after(()=>bulk.resolve());
+ gate.resolve();api.resolve();
+ await page.locator('body[data-details-ready]').waitFor();
+ const users=req('panel=users').data.members;
+ await page.getByRole('button',{name:/本期登录账号 [0-9]/}).click();
+ await page.locator('#results tbody tr').first().waitFor();
+ assert.equal(await page.locator('#results tbody tr').count(),users.filter(m=>m.visits.some(v=>v.logins)).length);
+ assert.ok(calls.every(([p])=>['api/overview','api/members'].includes(p)));
+ await page.locator('[data-act="go:points"]').click();
+ await progress.promise;
+ await page.getByRole('link',{name:'访问概览',exact:true}).click();
+ await page.getByRole('button',{name:'浏览器 UV 4个'}).waitFor();
+ const response=page.waitForResponse(r=>r.url().includes('/api/events?'));
+ bulk.resolve();
+ await (await response).finished();
+ await page.locator('#syncStatus').click();
+ assert.deepEqual(await values(page),['4次','4个','4次','3次']);
+ assert.equal(calls.filter(([p])=>p==='api/events').length,1);
+});
+test('Material version traces fetch only the selected visit, including its linked click across midnight',async t=>{
+ const {page,gate,api,calls,add,responses}=await init(t,1440);
+ const related={visitorKey:tag(9),visitKey:tag(99),visitor:'abc',visit:'abc',
+   view:'nx',role:'guest',measurement:2,obj:'case_01',page:'solutions',case_id:'01',kind:'pdf',tab:'pdf',action:'nx1',
+   target_release_id:'r1',target_verified:true,attribution:'verified',source_version:'v1.7',version:'n1',device:'desktop',qa:0};
+ add({...related,at:now-86400000,id:'item1',name:'element_click',key:'download',basis:'target'});
+ add({...related,at:now-1,id:'item2',name:'page_view',release_id:'r1',basis:'actual',variant:'guest'});
+ gate.resolve();api.resolve();
+ await page.getByRole('button',{name:'浏览器 UV 5个'}).waitFor();
+ await page.getByRole('button',{name:'今日',exact:true}).click();
+ await page.getByRole('button',{name:'浏览量 PV 1次'}).click();
+ await page.locator('#results .nx-trace [data-act="nxTrace:item2"]').click();
+ await page.getByText('同一次操作',{exact:true}).waitFor();
+ assert.equal(await page.locator('dialog .event').count(),2);
+ assert.ok(calls.some(([p,s])=>s.includes('trace=1')));
+ assert.ok(calls.every(([p])=>p==='api/overview'));
+ await page.getByRole('button',{name:'返回轨迹'}).click();
+ await page.locator('.timeline .focusEvent').waitFor();
+ assert.equal(await page.locator('dialog .event').count(),1);
+});

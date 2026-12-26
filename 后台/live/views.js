@@ -16,6 +16,13 @@ function kpis(items){
 let buckets=[],hiddenLines=new Set()
 function bucketize(){
  let n=st.days===1?12:st.days,step=day*st.days/n,start=base-(st.days+st.offset-1)*day
+ if(QuickReport.frame){
+   buckets=QuickReport.frame.data.bins.map((counts,i)=>{
+     const t=start+i*step
+     return {t,label:st.days===1?clock(t).slice(0,5):stamp(t).slice(0,5),n:counts}
+   })
+   return
+ }
  if(pilot){
    const items=Array.from({length:n},()=>[])
    for(const e of periodEvents){
@@ -56,7 +63,8 @@ function donut(title,names,counts,actions,footer){
 function overview(){
  bucketize()
  const start=base+(1-st.offset-st.days)*day
- let n=numbers(rows,start),prevN=numbers(prev,start-st.days*day)
+ const snapshot=QuickReport.frame?.data
+ let n=snapshot?.total??numbers(rows,start),prevN=snapshot?.prior??numbers(prev,start-st.days*day)
  const labels=pilot?['浏览量 PV','浏览器 UV','新开始访问','核验登录次数']:['浏览量 PV','访客数 UV','访问次数','成功登录']
  const links=pilot?['filter:type:0:events','go:audience','filter:started:1:visits','filter:type:1:events']:['go:visits','go:visits','go:visits','filter:type:1:events']
  let k=kpis(labels.map((s,i)=>[s,['Eye','Users','MousePointerClick','UserRoundCheck'][i],n[i],['次',pilot?'个':'人','次','次'][i],links[i],prevN[i],buckets.map(b=>b.n[i])]))
@@ -71,7 +79,14 @@ function overview(){
      '同一浏览器只归一组。'+more('go:audience','查看访客明细')))
  }
  exp=[['站点','时间',...labels],...buckets.map(b=>[domain(scope),date(b.t)+' '+clock(b.t),...b.n])]
- return k+(pilot?audienceStrip()+pilotSummary():'')+columns(chart,donutCard)+comparison()+card('最近访问',table('visits',rows.slice(0,5),true),more('go:visits','全部日志'),'list pad')+card(pilot?'涉及内容的访问数'+metricHelp('涉及内容的访问数'):'最近关注内容',bars(pilot?rows.flatMap(v=>v.products.map(p=>({...v,p}))):rows,v=>v.p,'visits'))
+ return k+(pilot?audienceStrip()+pilotSummary():'')+columns(chart,donutCard)+comparison()+card('最近访问',QuickReport.frame?.seed?'<p class="hint">正在读取最近访问…</p>':table('visits',rows.slice(0,5),true),more('go:visits','全部日志'),'list pad')+card(pilot?'涉及内容的访问数'+metricHelp('涉及内容的访问数'):'最近关注内容',snapshot?quickBars(snapshot.bars):bars(pilot?rows.flatMap(v=>v.products.map(p=>({...v,p}))):rows,v=>v.p,'visits'))
+}
+function quickBars(groups){
+ if(!groups)return '<p class="hint">正在读取内容排行…</p>'
+ return '<div class="bars">'+groups.map(([key,count],i)=>{
+   const name=QuickReport.product(key)
+   return btn('filter:p:'+name+':visits',`<span>${rank(i)}${esc(name)}</span><div class="track"><i style="--c:${palette[0]};width:${count/groups[0][1]*100}%"></i></div><b>${fmt(count)} 次</b>`,'bar')
+ }).join('')+'</div>'
 }
 function bars(a,f,to,key='p'){
  let groups=group(a,f).sort((a,b)=>b[1].length-a[1].length).slice(0,6)

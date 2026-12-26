@@ -11,12 +11,14 @@ const nxReport = (() => {
   const bucket = x => JSON.stringify([x.day,x.case_id,x.kind,release(x),x.variant||null,x.attribution,x.version,x.basis])
   const verified = x => ['verified','unversioned'].includes(x.attribution)
   function tracedEvent(id) {
+    if(typeof QuickReport!=='undefined'&&QuickReport.frame)return QuickReport.traceRows.find(e=>e.raw.id===id);
     return raw.find(e=>e.raw.id===id && (!mineOnly||e.v.visitor===currentBrowser));
   }
   function actionEvents(event) {
     const x=event.raw;
     if (!x.action||!x.visitor||!x.visit) return [event];
-    return raw.filter(v=>v.raw.visit===x.visit && v.raw.visitor===x.visitor &&
+    const source=typeof QuickReport!=='undefined'&&QuickReport.frame?QuickReport.traceRows:raw;
+    return source.filter(v=>v.v.id===event.v.id && v.v.visitor===event.v.visitor &&
       v.raw.case_id===x.case_id && v.raw.kind===x.kind && v.raw.action===x.action)
       .sort((a,b)=>a.t-b.t);
   }

@@ -151,7 +151,7 @@ function audienceStrip(){
     ['本期登录账号',fmt(a.loginAccounts),'filter:signed:1:users'],
     ['平均活跃时长',displayDuration(a.avg),'go:audience']
   ]
-  const note=['已计时 '+a.timed+' / '+a.people.length+' 个浏览器',a.sessions?'另有 '+a.sessions+' 个临时登录身份':'',
+  const note=['已计时 '+a.timed+' / '+(a.size??a.people.length)+' 个浏览器',a.sessions?'另有 '+a.sessions+' 个临时登录身份':'',
     a.legacy?'含旧版计时，无法还原当时焦点':'',!a.measured?'持续浏览未采集，显示为横线':a.collection==='V1 + V2'?'持续浏览仅含 V2 记录':''].filter(Boolean)
   return '<section class="audience-strip"><div>'+cards.map(c=>metricTile('audience-cell',...c)).join('')+
     '</div><p>'+esc(note.join('　·　'))+'</p></section>'
@@ -199,7 +199,7 @@ function placeMetricHelp(){
 }
 function measurementNote(label,code){
   const s=audienceSummary
-  if(!historyReady)return '同步完成后，可在页面顶部核对采集版本。V1 数据无法补算 V2 新增的信号。'
+  if(!reportReady())return '同步完成后，可在页面顶部核对采集版本。V1 数据无法补算 V2 新增的信号。'
   if(!s || !s.collection.startsWith('V1'))return ''
   if(['平均活跃时长','前台活跃'].includes(label)||code==='view_active')
     return '本期含 V1 计时。鼠标移动、自动滚动或视频卡顿可能延长计时，无法还原实际阅读时间。'
