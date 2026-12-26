@@ -17,8 +17,8 @@ if(pilot){
  sortKeys.points={1:'ratio',2:'c',3:'uv',4:'seen',5:'reached',6:'unmatched',7:'h',8:'sec',9:'avg'}
  headers.accounts=['用户编号','身份','手机尾号','密码状态','注册时间','最近登录','操作']
  sortKeys.accounts={4:'registered',5:'lastLogin'}
- headers.users=['用户','身份','账号来源','注册时间','最近登录','本期访问','涉及产品','操作']
- sortKeys.users={3:'registered',4:'lastLogin',5:'n'}
+ headers.users=['用户','身份','密码状态','账号来源','注册时间','最近登录','本期访问','涉及产品','操作']
+ sortKeys.users={4:'registered',5:'lastLogin',6:'n'}
 }
 const rate=x=>x.h?(x.sec/x.h).toFixed(1)+' 秒':'—'
 const latest=v=>stamp(v.t)
@@ -27,7 +27,7 @@ function cells(k,v,i){
  if(k==='audience')return [id,Metrics.visitorLabels[v.group],v.accounts+(v.sessions?'<small>另有 '+v.sessions+' 个临时身份</small>':''),v.n,v.pv,v.logins,v.clicks,v.measured?v.engaged:'—',durationCell(v.ms,v.legacy),'查看访问']
  if(k==='visits')return [id,who(v),pilot&&v.identities.length>1?'多身份<small>最后为'+roles[v.r]+'</small>':role(v.r),latest(v),v.login?clock(v.login):'—',pilot?(v.products.join('、')||v.p):v.p,v.ch,pilot?durationCell(v.duration,v.legacy):dur(v.end-v.t),'查看轨迹']
  if(k==='accounts')return [id,role(v.r),v.phone||'—',badge(passwordStatus(v),v.kind==='registered'?'green':'blue'),displayTime(v.registered),displayTime(v.lastLogin),'用户画像']
- if(pilot&&k==='users')return [who(v),role(v.r),accountSource(v),displayTime(v.registered),displayTime(v.lastLogin),
+ if(pilot&&k==='users')return [who(v),role(v.r),badge(passwordStatus(v),v.kind==='registered'?'green':'blue'),accountSource(v),displayTime(v.registered),displayTime(v.lastLogin),
    v.n+' 次',uniq(v.a.flatMap(a=>a.products)).join('、')||'—','用户画像']
  if(k==='users')return [who(v)+domainCell(v),role(v.r),v.org||'—',latest(v),v.n,uniq(v.a.map(a=>a.p)).join('、'),'用户画像']
  if(k==='events')return [latest(v)+domainCell(v.v),who(v.v),role(v.v.r),eventPage(v)+(v.v.p!==v.page?'<small>'+v.v.p+'</small>':''),badge(types[v.type],v.type===2?'':v.type===8?'green':'blue')+eventHelp(v.raw.name),v.target+(v.detail?'<small>'+v.detail+'</small>':'')+(pilot&&typeof nxReport!=='undefined'?nxReport.trace(v.raw):''),v.sec?dur(v.sec):'—','查看轨迹']
@@ -40,8 +40,8 @@ function exportRows(k,a){
    ...a.map(v=>[domain(scope),v.id,Metrics.visitorLabels[v.group],v.accounts,v.sessions,v.n,v.pv,v.logins,v.clicks,v.measured?v.engaged:'',v.ms??'',v.ms===null?'未采集':v.legacy?'含V1':'V2'])]
  if(pilot&&k==='points')return [['站点',headers.points[0],'位置说明','点击次数','点击访客','有效悬停','累计悬停秒','次均悬停秒','曝光访客','位置不明曝光条数','匹配访客','未匹配点击',headers.points[1]],
    ...a.map(v=>[domain(scope),v.target,v.context,v.c,v.uv,v.h,v.sec,v.h?v.avg.toFixed(1):'',v.seen,v.unknown,v.reached,v.unmatched,pct(v.reached,v.seen)])]
- if(pilot&&k==='users')return [['站点','用户编号','手机号尾号','身份','账号来源','注册时间','最近登录','本期访问次数','涉及产品'],
-  ...a.map(v=>[domain(v.site),v.uid,v.phone||'',roles[v.r],accountSource(v),displayTime(v.registered),displayTime(v.lastLogin),v.n,uniq(v.a.flatMap(a=>a.products)).join('、')])]
+ if(pilot&&k==='users')return [['站点','用户编号','手机号尾号','身份','账号来源','注册时间','最近登录','本期访问次数','涉及产品','密码状态'],
+  ...a.map(v=>[domain(v.site),v.uid,v.phone||'',roles[v.r],accountSource(v),displayTime(v.registered),displayTime(v.lastLogin),v.n,uniq(v.a.flatMap(a=>a.products)).join('、'),passwordStatus(v)])]
  if(pilot&&k==='events')return [['站点','访问编号','行为编号','时间','身份','用户编号','页面','产品或内容','行为','埋点','补充信息','资料','页码','时长毫秒','流程编号','结果','资料版本','访客编号','采集版本',...(typeof nxReport!=='undefined'?nxReport.csvHead:[])],
    ...a.map(e=>[domain(e.v.site),e.v.id,e.raw.id,stamp(e.t),roles[e.v.r],e.v.uid,e.page,e.v.p,types[e.type],e.target,e.detail,assetTitles[e.raw.tab]||'',e.raw.unit||'',e.raw.ms||'',e.raw.journey||'',e.raw.result||'',e.raw.version||'',e.v.visitor,e.raw.measurement===2?'V2':e.raw.measurement===1?'V1':'旧版或服务端',...(typeof nxReport!=='undefined'?nxReport.csvRow(e.raw):[])])]
  let box=document.createElement('div')
@@ -63,6 +63,7 @@ function renderTable(){
  if(pilot&&k==='users'){
    if(st.roster===1)list=list.filter(v=>v.kind==='registered')
    if(st.roster===2)list=list.filter(v=>v.n>0)
+   if(st.roster===3)list=accountRows(list)
  }
  if(k==='events'&&(f.point||f.target||f.webpage||f.type==keys.indexOf('element_impression')))list=points.slice().reverse()
  if (pilot && k==='events' && ['view_active','view_end','auth_return'].includes(keys[f.type])) {
@@ -91,6 +92,7 @@ function renderTable(){
  return (!f.version||String(x.raw?.version)===f.version)&&(!f.asset||x.raw?.tab===f.asset)&&(!f.result||x.raw?.result===f.result)&&(!f.flow||x.raw?.journey===f.flow)&&matches(v)&&(f.type==null||f.type==x.type)&&(!f.webpage||eventPage(x)===f.webpage)&&(!f.target||x.target===f.target)&&(!q||[v.id,v.uid,v.p,v.phone,v.org,domain(v.site),x.target,x.detail,x.page,roles[v.r],x.type!=null?types[x.type]:''].join(' ').toLowerCase().includes(q))
  })
  if(pilot&&['users','accounts'].includes(k)&&$('[data-act=csv]'))$('[data-act=csv]').disabled=!visible.length
+ if(pilot&&k==='leads'&&$('[data-act=csv]'))$('[data-act=csv]').disabled=!visible.length
  if(st.sort){let val=x=>st.sort==='len'?(x.duration??-1):(x[st.sort]??0);visible.sort((a,b)=>st.dir*(val(a)-val(b)))}
  let n=visible.length,max=Math.max(1,Math.ceil(n/limit));st.num=Math.min(max,Math.max(1,st.num))
  let start=(st.num-1)*limit,idx=uniq([1,st.num-1,st.num,st.num+1,max].filter(i=>i>0&&i<=max))
@@ -104,7 +106,7 @@ function renderTable(){
 function listPage(){
  const k=st.page
  let title={audience:'按浏览器去重的访客',visits:'访问记录',users:'已登录用户',events:'行为明细',points:'埋点排行',leads:'线索明细'}[k]
- let action=k==='audience'?link('go:overview','回到访问概览'):k==='leads'?link('rules','查看意向规则'):k==='events'?more('go:points','按埋点查看'):k==='points'?seg('dim',['按按钮','按页面'],st.metric):k==='visits'?seg('log',['全部访问','成功登录'],st.f.login?1:0):'<span class="sub">登录用户</span>'
- const guide=k==='audience'?'按浏览器标识去重。换网络不会新增访客，同一账号跨设备可以对应多个浏览器。点击一行核对访问。':k==='points'?'每行从同一访客、访问、页面视图和身份内匹配同一控件。先点后曝光、位置缺失等点击计入未匹配。':''
- return (k==='audience'?audienceStrip():'')+card(title,(pilot&&guide?'<p class="metric-guide">'+guide+'</p>':'')+filters()+'<div id="results"></div>',action,'list')
+ let action=k==='audience'?link('go:overview','回到访问概览'):k==='leads'?link('rules','查看意向规则'):k==='events'?(pilot?'':more('go:points','按埋点查看')):k==='points'?seg('dim',['按按钮','按页面'],st.metric):k==='visits'?seg('log',['全部访问','成功登录'],st.f.login?1:0):'<span class="sub">登录用户</span>'
+ const guide=k==='audience'?'换网络不会新增访客。同一账号跨设备可能对应多个浏览器。':k==='points'?'每行从同一访客、访问、页面视图和身份内匹配同一控件。先点后曝光、位置缺失等点击计入未匹配。':''
+ return card(title,(pilot&&guide?'<p class="metric-guide">'+guide+'</p>':'')+filters()+'<div id="results"></div>',action,'list')
 }

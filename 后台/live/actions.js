@@ -7,10 +7,15 @@ function route(){
  st={...fresh(),page:Object.hasOwn(pages,page)?page:'overview',id:q.get('id')||'',days:days>=1&&days<=(pilot?60:30)&&Number.isInteger(days)?days:pilot?7:1,offset:offset>=0&&offset<=(pilot?59:29)&&Number.isInteger(offset)?offset:0}
  if(st.page==='materials'&&/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$/.test(q.get('release')||''))
    st.f.release=q.get('release')
+ if(pilot&&st.page==='users'&&/^[123]$/.test(q.get('roster')))st.roster=Number(q.get('roster'))
+ if(pilot&&st.page==='leads'&&q.get('summary')==='1')st.breakdown=true
  if(history.state?.state&&history.state.scope===scope)st=history.state.state
+ normalizeWorkspace()
  aggregate();render(true);scrollTo(0,history.state?.y||0)
 }
-function url(){return '#'+st.page+'?'+new URLSearchParams({site:scope,d:st.days,o:st.offset,...(st.id?{id:st.id}:{}),...(st.page==='materials'&&st.f.release?{release:st.f.release}:{})})}
+function url(){return '#'+st.page+'?'+new URLSearchParams({site:scope,d:st.days,o:st.offset,...(st.id?{id:st.id}:{}),
+ ...(pilot&&st.page==='users'&&st.roster?{roster:st.roster}:{}),
+ ...(pilot&&st.page==='leads'&&st.breakdown?{summary:1}:{}),...(st.page==='materials'&&st.f.release?{release:st.f.release}:{})})}
 function remember(y=scrollY){history.replaceState({state:st,scope,y,depth:history.state?.depth||0},'',url())}
 function navigate(page,f={},opt={}){
  if(!Object.hasOwn(pages,page))return
@@ -19,7 +24,9 @@ function navigate(page,f={},opt={}){
    if(st.page===page){menu(false);return}
  }
  remember()
- st={...fresh(),days:st.days,offset:st.offset,page,f,...opt}
+ const keep=pilot&&st.page===page&&opt.days?{roster:st.roster,breakdown:st.breakdown,metric:st.metric}:{}
+ st={...fresh(),days:st.days,offset:st.offset,page,f,...keep,...opt}
+ normalizeWorkspace()
  history.pushState({state:st,scope,y:0,depth:(history.state?.depth||0)+1},'',url())
  aggregate();render(true);scrollTo(0,0);if(memberPage())syncLive()
 }
@@ -33,12 +40,13 @@ function render(reset=false){
  if(showMaterialsPanel(main,content,k==='nx-materials')){QuickReport.rendered();return}
  const noVisits=QuickReport.frame?!QuickReport.frame.data.total[1]:!rows.length
  if(k==='sites')html=QuickReport.allowed()&&!reportReady()?pendingReport():siteList()
- else if(pilot&&!reportReady()&&!memberPage())html=pendingReport()
+ else if(pilot&&!reportReady()&&(!memberPage()||QuickReport.allowed()))html=pendingReport()
  else if(pilot&&['users','accounts'].includes(k))html=memberList()
  else if(pilot&&k==='profile'){
    obj=users.find(v=>v.id===st.id)
    html=obj?profile(obj):directoryOnline===null?empty('正在同步账号…'):empty('当前范围内未找到账号',link('go:users','返回用户列表'))
  }
+ else if(pilot&&k==='leads')html=pipeline()
  else if(pilot&&k==='materials'&&nxAvailable()&&typeof nxReport!=='undefined')html=nxReport.report()
  else if(noVisits)html=card('官网访问',empty(online===false?'官网采集服务未连接，正在重试':online?(pilot?'当前范围尚无访问。打开官网后，稍等几秒即可查看新记录。':'所选时间暂无访问。打开测试官网后，记录将在几秒内出现。'):'正在连接采集服务…',openSite))
  else if(pilot&&k==='materials')html=materialsView()
@@ -47,10 +55,11 @@ function render(reset=false){
  else if(k==='pipeline')html=pipeline()
  else if(k==='profile'||k==='report'){obj=(k==='profile'?users:leads).find(x=>x.id===st.id);html=obj?(k==='profile'?profile(obj):report(obj)):empty('当前范围内未找到记录',link('go:'+pane(),'返回列表'))}
  else html=listPage()
- content.innerHTML=pagehead()+(pilot?pilotTools():'')+html
+ content.innerHTML=pagehead()+(pilot?pilotTools()+workspaceTabs():'')+html
  if($('#results'))renderTable()
  if(pilot&&k==='materials'&&nxAvailable()&&typeof nxReport!=='undefined'&&$('[data-act=csv]'))$('[data-act=csv]').disabled=exp.length<2
  else if(noVisits&&!(pilot&&['users','accounts'].includes(k))&&$('[data-act=csv]'))$('[data-act=csv]').disabled=true
+ if(pilot&&k==='leads'&&$('[data-act=csv]'))$('[data-act=csv]').disabled=!leads.length
  if(pilot&&(!reportReady()||(loadingMore&&!QuickReport.frame))&&$('[data-act=csv]'))$('[data-act=csv]').disabled=true
  if(!pilot||historyReady||(QuickReport.frame&&!QuickReport.frame.seed))loadReportArtwork()
  QuickReport.rendered()
@@ -59,9 +68,9 @@ function render(reset=false){
 }
 function filter(key,value){if(['p','asset'].includes(key))delete st.f.version;if(value==='')delete st.f[key];else st.f[key]=value;st.num=1;QuickReport.refreshFilter();render();remember()}
 function search(q=''){
- if(pilot&&!historyReady){$('#findings').innerHTML='<p class="hint">正在同步用于搜索的明细…</p>';return}
+ if(pilot&&!historyReady&&!QuickReport.choices){$('#findings').innerHTML='<p class="hint">正在读取访问、账号和线索…</p>';return}
  let needle=q.trim().toLowerCase(),items=[]
- for(let [a,arr] of [['visit',rows],['profile',users],['report',leads]]){
+ for(let [a,arr] of QuickReport.choices||[['visit',rows],['profile',users],['report',leads]]){
  let out=arr.filter(v=>[v.uid,v.p,v.phone,v.id,v.org].join(' ').toLowerCase().includes(needle)).slice(0,3)
  items.push(...out.map(v=>btn(a+':'+v.id,icon({visit:'Logs',profile:'UserRound',report:'Target'}[a])+'<div><b>'+v.id+'　'+userName(v)+'</b><small>'+esc(domain(v.site))+' · '+v.p+'</small></div>'+icon('ChevronRight',15),'found')))
  }
@@ -80,7 +89,7 @@ function csv(comparing=false,review){
    a=a.map((row,i)=>[...row,...(i?values:meta)])
  }
  let str=a.map(row=>row.map(x=>'"'+String(x).replace(/^\s*[=+@-]/,"'$&").replaceAll('"','""')+'"').join(',')).join('\r\n')
- let link=document.createElement('a');link.href=URL.createObjectURL(new Blob(['\uFEFF'+str],{type:'text/csv;charset=utf-8'}));link.download=domain(scope)+'-'+(review?'待核与跨版差异':comparing?'站点对比':pages[st.page][0])+'-'+(st.page==='materials'&&st.f.nxFrom?st.f.nxFrom+'-'+st.f.nxTo:when())+'.csv';link.click();setTimeout(()=>URL.revokeObjectURL(link.href),3000);toast('已导出 '+fmt(a.length-1)+' 条记录')
+ let link=document.createElement('a');link.href=URL.createObjectURL(new Blob(['\uFEFF'+str],{type:'text/csv;charset=utf-8'}));link.download=domain(scope)+'-'+(review?'待核与跨版差异':comparing?'站点对比':pageName())+'-'+(st.page==='materials'&&st.f.nxFrom?st.f.nxFrom+'-'+st.f.nxTo:when())+'.csv';link.click();setTimeout(()=>URL.revokeObjectURL(link.href),3000);toast('已导出 '+fmt(a.length-1)+' 条记录')
 }
 function findNav(){if(innerWidth<=800)menu(true);document.body.classList.remove('os-compact');shell();$('#navq').focus()}
 function act(key){
@@ -97,6 +106,7 @@ function act(key){
  case 'acceptedForms':navigate('events',{type:keys.indexOf('form_result'),result:'accepted'});break
  case 'flowEvents':navigate('events',{flow:x});break
  case 'materialEvents':navigate('events',{material:x});break
+ case 'breakdown':st.breakdown=!st.breakdown;render();remember();$('[data-act=breakdown]')?.focus({preventScroll:true});break
  case 'roster':st.roster=+x;st.num=1;st.f={};render();remember();break
  case 'scopePilot':
    QuickReport.schedule()
@@ -131,8 +141,7 @@ function act(key){
  case 'csv':csv();break
  case 'print':window.print();break
  case 'search':
-   if(QuickReport.enabled){QuickReport.disable();aggregate();QuickReport.schedule()}
-   dialog('搜索访问、用户和线索','<label><input type="search" id="lookup" placeholder="搜索编号、手机号尾号或产品"></label><p>'+siteName()+' · '+when()+'</p><div id="findings"></div>');search();$('#lookup').focus();break
+   dialog('搜索访问、用户和线索','<label><input type="search" id="lookup" placeholder="搜索编号、手机号尾号或产品"></label><p>'+siteName()+' · '+when()+'</p><div id="findings"></div>');QuickReport.lookup();search();$('#lookup').focus();break
  case 'rules':dialog('意向判定规则',rulesText);break
  case 'account':navigate('sites');break
  case 'help':

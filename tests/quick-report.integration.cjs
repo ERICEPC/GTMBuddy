@@ -29,7 +29,7 @@ async function init(t,width,custom={}) {
    add({...row,visitKey:tag(n+10),visitorKey:tag(n)});
  }
  const model=createOverview(fixtureDb,x=>JSON.parse(x.data));
- const req=(q)=>model.get(new URLSearchParams(q),tag(1),now);
+ const req=(q)=>model.get(new URLSearchParams(q),tag(1),now,0,custom.nx?'nx-live':null);
  const seed=req('panel=init');
  assert.equal(seed.presets[7].total[1],4);
  const index=html.replace(/<!--# include .*?-->/,custom.noSeed?'':JSON.stringify(seed));
@@ -51,6 +51,7 @@ async function init(t,width,custom={}) {
   if(path.startsWith('api/'))calls.push([path,u.search]);
   if(path==='api/overview'){
     await api.promise;
+    if(custom.detail&&u.searchParams.get('panel')==='points')await custom.detail();
     const result=req(u.search);
     responses.push(result);
     if(custom.intercept){
@@ -61,11 +62,10 @@ async function init(t,width,custom={}) {
     return result?r.fulfill({json:result}):r.fulfill({status:400,json:{ok:false}})
   }
   if(path==='api/events'){
-    if(custom.detail)await custom.detail();
     const data=fixture(now);
     return r.fulfill({json:{...data,events:u.searchParams.get('after')==='0'?data.events:[]}});
   }
-  if(path==='api/members')return r.fulfill({json:{revision:'t',accounts:[]}});
+  if(path==='api/members')return r.fulfill({json:{revision:'t',accounts:custom.accounts||[]}});
   if(path.startsWith('api/'))return r.abort();
   if(!['live/emptyPic.png','live/mascot.png'].includes(path))errors.push('unbundled '+path);
   return r.fulfill({path:join(root,'后台',path)});
@@ -217,12 +217,12 @@ test('Account lists request compact activity plus the existing directory. Return
  await progress.promise;
  await page.getByRole('link',{name:'访问概览',exact:true}).click();
  await page.getByRole('button',{name:'浏览器 UV 4个'}).waitFor();
- const response=page.waitForResponse(r=>r.url().includes('/api/events?'));
+ const response=page.waitForResponse(r=>r.url().includes('panel=points'));
  bulk.resolve();
  await (await response).finished();
  await page.locator('#syncStatus').click();
  assert.deepEqual(await values(page),['4次','4个','4次','3次']);
- assert.equal(calls.filter(([p])=>p==='api/events').length,1);
+ assert.equal(calls.filter(([p])=>p==='api/events').length,0);
 });
 test('Material version traces fetch only the selected visit, including its linked click across midnight',async t=>{
  const {page,gate,api,calls,add,responses}=await init(t,1440);
@@ -243,4 +243,124 @@ test('Material version traces fetch only the selected visit, including its linke
  await page.getByRole('button',{name:'返回轨迹'}).click();
  await page.locator('.timeline .focusEvent').waitFor();
  assert.equal(await page.locator('dialog .event').count(),1);
+});
+for(const width of [1440,390])test('Consolidated business navigation keeps legacy names, filters, metrics, edit updates and actions '+width,async t=>{
+ let update=false;
+ const {page,gate,api,calls,req}=await init(t,width,{nx:true,accounts:[
+   {uid:'U-alpha',kind:'registered',phone:'1234',registeredAt:now-86400000,lastLoginAt:now-2000}
+ ],intercept:(result,q)=>{
+   if(['leads','report','profile'].includes(q.get('panel'))){
+     return {...result,edits:update&&!Number(q.get('edits'))?[
+       {lead:'L-alpha_kefu',rev:1,at:now-5,status:1,owner:1,by:'运营',text:'合成跟进'}]:[],editCursor:update?1:0};
+   }
+ }});
+ api.resolve();gate.resolve();
+ await page.locator('body[data-details-ready]').waitFor();
+ const desktop=width>800;
+ const role=(kind,name)=>page.getByRole(kind,{name,exact:true});
+ const click=async el=>{if(desktop)await el.click();else await el.tap()};
+ const menu=async()=>{if(!desktop)await click(role('button','打开导航'))};
+ const main=async name=>{await menu();await click(page.locator('.work-links').getByRole('link',{name,exact:true}))};
+ const tab=async name=>click(page.locator('.work-tabs').getByRole('link',{name,exact:true}));
+ const snap=async name=>{
+   assert.equal(await page.locator('body').evaluate(el=>el.scrollWidth),width);
+   if(process.env.GTM_SHOTS)await page.screenshot({path:join(process.env.GTM_SHOTS,name+'-'+width+'.png')});
+ };
+ const rows=page.locator('#results tbody tr');
+ const ready=async()=>page.getByRole('button',{name:/实时 ·/}).waitFor();
+ await menu();
+ assert.deepEqual(await page.locator('.work-link b').allTextContents(),['访问概览','访客与账号','行为分析','线索转化']);
+ assert.equal(await page.locator('.os-tree a[aria-current]').count(),1);
+ await snap('navigation');
+ await click(page.locator('.work-links').getByRole('link',{name:'访客与账号'}));
+ await rows.first().waitFor();
+ assert.equal(await rows.count(),4);
+ assert.equal(await page.locator('.work-tabs [aria-current]').innerText(),'访客明细');
+ await tab('访问记录');
+ await rows.first().waitFor();
+ assert.equal(await rows.count(),4);
+ await tab('用户账号');
+ await rows.first().waitFor();
+ assert.equal(await rows.count(),3);
+ assert.match(await page.locator('thead').innerText(),/密码状态/);
+ await click(role('button','登录账号'));
+ assert.equal(await rows.count(),1);
+ assert.match(await rows.first().innerText(),/已设置/);
+ await snap('accounts');
+ await click(rows.first());
+ await role('heading','账户信息').waitFor();
+ await page.goBack();
+ await rows.first().waitFor();
+ assert.equal(await rows.count(),1);
+ await main('行为分析');
+ await rows.first().waitFor();
+ assert.match(await rows.first().innerText(),/66\.7%/);
+ await snap('controls');
+ await click(rows.first());
+ await rows.first().waitFor();
+ assert.equal(await rows.count(),9);
+ assert.ok(calls.some(([p,q])=>q.includes('control=')));
+ await tab('资料分析');
+ await role('heading','N+X 发布追溯').waitFor();
+ await click(role('button','全部资料'));
+ await role('heading','资料使用情况').waitFor();
+ await tab('行为明细');
+ await rows.first().waitFor();
+ assert.equal(await rows.count(),12);
+ await main('线索转化');
+ await rows.first().waitFor();
+ assert.equal(await rows.count(),1);
+ assert.equal(await page.locator('.kpi').count(),4);
+ await click(role('button','展开产品排行与跟进分布'));
+ await role('heading','意向产品排行').waitFor();
+ await snap('leads');
+ await click(role('button','待跟进 1条'));
+ await rows.first().waitFor();
+ assert.equal(await rows.count(),1);
+ update=true;
+ await click(page.locator('#syncStatus'));
+ await role('button','待跟进 0条').waitFor();
+ assert.equal(await rows.count(),0);
+ await click(role('button','活跃线索 1条'));
+ await rows.first().waitFor();
+ await click(rows.first());
+ await page.locator('.noteitem').filter({hasText:'合成跟进'}).waitFor();
+ await page.goBack();
+ await tab('预约漏斗');
+ await role('heading','预约转化').waitFor();
+ await snap('journey');
+ await menu();
+ const search=role('searchbox','搜索导航');
+ await search.fill('账号与密码');
+ await search.press('Enter');
+ await rows.first().waitFor();
+ assert.equal(await rows.count(),1);
+ assert.ok(page.url().includes('roster=3'));
+ await menu();
+ await search.fill('线索概览');
+ await search.press('Enter');
+ await role('heading','意向产品排行').waitFor();
+ assert.ok(page.url().includes('summary=1'));
+ await main('访问概览');
+ await ready();
+ await click(role('button','全局搜索'));
+ await page.locator('#lookup').fill('1234');
+ await page.locator('#findings .found').first().waitFor();
+ await click(page.locator('#findings .found').first());
+ await role('heading','账户信息').waitFor();
+ await page.goBack();
+ await ready();
+ assert.ok(calls.every(([p])=>['api/overview','api/members'].includes(p)),JSON.stringify(calls));
+});
+test('Old fields in account and pipeline bookmarks still select their original subset',async t=>{
+ const {page,api,gate,calls}=await init(t,1280,{hash:'#accounts?site=main&d=30&o=0',accounts:[{uid:'U-alpha',kind:'registered',phone:'1234'}]});
+ api.resolve();gate.resolve();
+ await page.locator('#results tbody tr').first().waitFor();
+ assert.equal(await page.locator('#results tbody tr').count(),1);
+ assert.match(page.url(),/#users\?site=main&d=30&o=0&roster=3/);
+ await page.goto(origin+'#pipeline?site=main&d=30&o=0');
+ await page.getByRole('heading',{name:'意向产品排行'}).waitFor();
+ assert.equal(await page.locator('#results tbody tr').count(),1);
+ assert.equal(await page.locator('.work-links a[aria-current]').getAttribute('aria-label'),'线索转化');
+ assert.ok(calls.every(([p])=>p!=='api/events'));
 });

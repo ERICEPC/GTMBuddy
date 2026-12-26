@@ -2,22 +2,32 @@
 // the high-water mark in an overview is never an offset into an unloaded feed.
 const QuickReport=(()=>{
   const seed=document.getElementById('gtm-seed')
-  const panels=new Set(['overview','audience','visits','sites','users','accounts'])
-  let enabled=pilot&&!!seed, latest=null, pending=null, painted=null, lastKey='', request=0, drawer=0, traceRows=[]
+  const panels=new Set(['overview','audience','visits','sites','users','accounts','leads','report','profile','points','materials','journeys','events'])
+  let enabled=pilot&&!!seed, latest=null, pending=null, painted=null, lastKey='', request=0, drawer=0, traceRows=[], choices=null
   const cache=new Map()
   const validNumber=v=>Number.isSafeInteger(v)&&v>=0
   const validCounts=(a,n)=>Array.isArray(a)&&a.length===n&&a.every(validNumber)
   const time=ms=>ms/1000+28800
   const isDay=ms=>Math.floor(time(ms)/day)*day
   const product=(name,page)=>fieldName(productNames,name)||fieldName(chapters,name)||fieldName(pageTitle,page)||'官网'
-  const kind=()=>st.page==='events'?keys[st.f.type]:''
-  const drillKinds=new Set(['page_view','auth_result','element_click','content_view','content_engaged','access_gate','cta_click','form_result'])
+  const drillKinds=new Set(['page_view','auth_result','element_click','element_hover','element_impression','content_view',
+    'content_engaged','access_gate','cta_click','form_result','view_active','view_end','auth_return'])
+  const withEdits=()=>['leads','report','profile'].includes(st.page)
+  function kind(){
+    const name=keys[st.f.type]
+    return st.page==='events'&&!st.f.point&&!st.f.webpage&&drillKinds.has(name)?name:''
+  }
+  function detailKey(){
+    if(st.page==='profile')return st.id
+    if(st.page==='events')return JSON.stringify([kind(),st.f.point,st.f.webpage])
+    return ''
+  }
   function allowed(){
     return enabled&&!historyReady&&!(modal.open&&$('#lookup'))&&
-      (panels.has(st.page)||(drillKinds.has(kind())&&!st.f.point&&!st.f.target&&!st.f.webpage))
+      panels.has(st.page)
   }
   function key(){
-    return [st.page,st.days,st.offset,kind(),mineOnly||st.page==='sites'?browserId()||'-':'*'].join(':')
+    return [st.page,st.days,st.offset,detailKey(),mineOnly||st.page==='sites'?browserId()||'-':'*'].join(':')
   }
   function validate(data,panel,days,initial=false) {
     const stats=data?.stats
@@ -31,11 +41,17 @@ const QuickReport=(()=>{
     if (initial) return
     if (panel==='overview'&&(!Array.isArray(data.recent)||!Array.isArray(data.bars)))throw Error('missing overview detail')
     if (panel==='audience'&&(!Array.isArray(data.people)||data.people.length!==data.total[1])) throw Error('missing audience')
-    if (panel==='events'&&(!Array.isArray(data.facts)||data.facts.some(e=>e.name!==kind())))throw Error('inconsistent events')
+    if (['events','leads','report','profile','materials','journeys'].includes(panel)&&(!Array.isArray(data.facts)||
+      data.facts.some(e=>!e?.id||!e.visitorKey||!e.visitKey||!validNumber(e.at)||typeof e.name!=='string'||
+        (kind()&&e.name!==kind())||(panel==='profile'&&e.uid!==st.id))))throw Error('inconsistent events')
+    if(panel==='points'&&(!Array.isArray(data.controls)||data.controls.some(block=>!block.id||!block.browser||
+       !Array.isArray(block.dimensions)||!Array.isArray(block.items)||block.items.some(row=>!Array.isArray(row)||
+         !block.dimensions[row[4]]||row[2]<0||row[2]>2))))throw Error('invalid controls')
     if (panel==='sites'&&(!validNumber(data.site?.loaded)||typeof data.site?.browser!=='string'||
       !/^(?:[a-f0-9]{20})?$/.test(data.site.browser)))throw Error('invalid site summary')
     if (['users','accounts'].includes(panel)&&(!Array.isArray(data.members)||
         data.members.some(m=>!Array.isArray(m.visits)||!m.visits.length||m.visits.some(v=>v.uid!==m.id))))throw Error('invalid account visits')
+    if(panel==='lookup'&&(!Array.isArray(data.visits)||!Array.isArray(data.members)||!Array.isArray(data.facts)))throw Error('invalid search index')
     if (panel==='visits'&&!Array.isArray(data.visits))throw Error('missing visits')
   }
   function readSeed(){
@@ -60,6 +76,53 @@ const QuickReport=(()=>{
       identities:{length:v.identities},uids:v.uids||[],productsSeen:(v.pages||[]).map(toProduct),device:v.mobile?'移动端':'桌面端',
       ch:({external:'外部引荐',internal:'站内跳转'}[v.source]||'来源未识别')}
   }
+  // Decode point dimensions without bringing visit timelines into the page.
+  function decodeControls(blocks){
+    const names=['element_impression','element_click','element_hover']
+    return blocks.flatMap(block=>block.items.map(([at,seq,type,view,index,ms])=>{
+      const [page,obj,source,key,target,tab,controlRelease,target_release_id,version,uid,role]=block.dimensions[index]
+      return toEvent({at,seq,view,ms,page,obj,source,key,target,tab,controlRelease,target_release_id,version,uid,role,
+        name:names[type],visitorKey:block.browser,visitKey:block.id})
+    })).sort((a,b)=>a.t-b.t||a.raw.seq-b.raw.seq)
+  }
+  function applyFacts(list){
+    const until=base+(1-st.offset)*day
+    const facts=periodEvents=Metrics.period(Metrics.normalize(list.map(toEvent)),until-st.days*day,until)
+    events=facts.filter(shown).reverse()
+    points=facts.filter(e=>['element_hover','element_click','element_impression'].includes(e.raw.name))
+    if(st.page==='profile'){
+      rows=visitRows(facts)
+      const a=rows
+      const active=a.length?[{...a[0],id:st.id,a,n:a.length,t:a[0].last}]:[]
+      users=mergeMembers(active,directoryRows.filter(v=>v.uid===st.id),mineOnly)
+    }
+    if(withEdits())leads=buildLeads(facts)
+  }
+  function accountList(list){
+    const members=list.map(m=>{
+      const a=m.visits.map(compactVisit)
+      return {...a[0],id:m.id,a,n:a.length,t:a[0].last}
+    })
+    return mergeMembers(members,directoryRows,mineOnly)
+  }
+  async function lookup(){
+    if(!enabled||historyReady)return
+    choices=null
+    const token=++drawer,active=key(),scope={days:st.days,offset:st.offset,mine:mineOnly,panel:'lookup'}
+    const valid=()=>token===drawer&&modal.open&&$('#lookup')&&active===key()
+    const q=new URLSearchParams({...scope,mine:mineOnly?'1':'0'})
+    try{
+      const [packet]=await Promise.all([readEventBatch(collector+'overview?'+q),syncDirectory()])
+      if(!valid())return
+      const {data}=merge(packet,null,scope)
+      const visits=data.visits.map(compactVisit)
+      const evidence=Metrics.normalize(data.facts.map(toEvent))
+      choices=[['visit',visits],['profile',accountList(data.members)],['report',buildLeads(evidence,visits)]]
+      search($('#lookup').value)
+    }catch{
+      if(valid())$('#findings').innerHTML='<p class="hint">搜索暂时不可用，请关闭后重试。</p>'
+    }
+  }
   function apply(frame){
     traceRows=[]
     painted=frame
@@ -71,14 +134,10 @@ const QuickReport=(()=>{
     audienceSummary={...v.stats,size:v.total[1],people:(v.people||[]).map(p=>({...p,t:time(p.t)}))}
     rows=(v.visits||v.recent||[]).map(compactVisit)
     prev=[];users=[];leads=[];points=[];periodEvents=[]
-    if(v.members){
-      const members=v.members.map(m=>{
-        const a=m.visits.map(compactVisit)
-        return {...a[0],id:m.id,a,n:a.length,t:a[0].last}
-      })
-      users=mergeMembers(members,directoryRows,mineOnly)
-    }
-    events=v.facts?Metrics.normalize(v.facts.map(toEvent)).reverse():[]
+    if(v.members)users=accountList(v.members)
+    events=[]
+    if(v.facts)applyFacts(v.facts)
+    if(v.controls)points=decodeControls(v.controls)
     return true
   }
   function select(){
@@ -104,7 +163,7 @@ const QuickReport=(()=>{
   }
   function applyLists(data,lists){
     for(const [name,delta] of Object.entries(lists||{})){
-      if(!['people','visits','facts','members'].includes(name)||!Array.isArray(data[name])||
+      if(!['people','visits','facts','members','controls'].includes(name)||!Array.isArray(data[name])||
          !validNumber(delta.size)||!Array.isArray(delta.discard)||!Array.isArray(delta.put))throw Error('invalid list patch')
       const discard=new Set(delta.discard),kept=data[name].filter(v=>!discard.has(v.id))
       if(kept.length+delta.put.length!==delta.size)throw Error('list length mismatch')
@@ -159,6 +218,10 @@ const QuickReport=(()=>{
     const scope={days:st.days,offset:st.offset,mine:mineOnly,panel:st.page}
     const q=new URLSearchParams({...scope,mine:mineOnly?'1':'0'})
     if(kind())q.set('kind',kind())
+    if(st.page==='events'&&st.f.point)q.set('control',decodeURIComponent(st.f.point))
+    if(st.page==='events'&&st.f.webpage)q.set('page',Object.keys(pageTitle).find(n=>pageTitle[n]===st.f.webpage)||'')
+    if(st.page==='profile')q.set('uid',st.id)
+    if(withEdits())q.set('edits',editCursor)
     if(prior?.revision)q.set('since',prior.revision)
     try{
       const [packet]=await Promise.all([readEventBatch(collector+'overview?'+q),memberPage()?syncDirectory():null])
@@ -166,11 +229,17 @@ const QuickReport=(()=>{
       if(packet?.bulk===true){disable();aggregate();render();schedule();return}
       const value=merge(packet,prior,scope)
       if(memberPage())value.directory=directoryRevision+'/'+directoryOnline
+      if(withEdits()&&packet.edits){
+        if(!Array.isArray(packet.edits)||!validNumber(packet.editCursor)||packet.editCursor<editCursor)throw Error('invalid edit cursor')
+        packet.edits.forEach(applyEdit)
+        editCursor=value.edits=packet.editCursor
+      }
+      if(st.page==='materials'&&painted?.revision!==value.revision&&typeof nxReport!=='undefined')nxReport.reset()
       for(const [name,frame] of cache)if(isDay(frame.now)!==isDay(value.now))cache.delete(name)
       if(cache.size>=10&&!cache.has(id))cache.delete(cache.keys().next().value)
       cache.set(id,value)
       online=true
-      if(painted?.revision===value.revision&&painted.directory===value.directory&&isDay(value.now)===base){
+      if(painted?.revision===value.revision&&painted.directory===value.directory&&painted.edits===value.edits&&isDay(value.now)===base){
         latest=painted=value
         readUntil=time(value.now)
       }else{latest=value;redraw()}
@@ -217,7 +286,7 @@ const QuickReport=(()=>{
       for(;;){
         q.set('after',after)
         const packet=await readEventBatch(collector+'overview?'+q)
-        if(!modal.open||token!==drawer||key()!==active||!painted)return
+        if(!modal.open||token!==drawer||key()!==active||(!painted&&!enabled))return
         if(packet?.env!=='production'||packet.schema!==1||!Array.isArray(packet.events)||
            !packet.events.every(x=>x.visitKey===visitKey)||isDay(packet.now)!==base||
            (packet.more&&!(packet.after>after)))throw Error('invalid visit')
@@ -234,8 +303,8 @@ const QuickReport=(()=>{
       const v=visitRows(facts).find(v=>v.id===id)
       if(!v)throw Error('expired')
       const known=rows.find(row=>row.id===id)
-      buildLeads(facts)
-      if(known?.lid)v.lid=known.lid
+      const linked=buildLeads(facts).find(l=>l.uid===v.uid&&l.p===v.p)
+      if(known?.lid||linked)v.lid=known?.lid||linked.id
       visit(id,at,v)
     }catch{
       if(token===drawer&&key()===active&&modal.open)
@@ -244,6 +313,6 @@ const QuickReport=(()=>{
   }
   readSeed()
   return {get frame(){return painted},get enabled(){return enabled},allowed,select,sync,suspend,disable,rendered,schedule,refreshFilter,openVisit,
-    get traceRows(){return traceRows},openTrace,closeVisit(){drawer++;traceRows=[]},product}
+    get traceRows(){return traceRows},get choices(){return choices},lookup,openTrace,closeVisit(){drawer++;traceRows=[];choices=null},product}
 })()
 const reportReady=()=>historyReady||!!QuickReport.frame

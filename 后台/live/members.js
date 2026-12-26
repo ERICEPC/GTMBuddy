@@ -56,16 +56,16 @@ function accountRows(list){
  return list.filter(v=>v.kind==='registered'||[2,3,4].includes(v.r))
 }
 function memberList(){
- const credentials=st.page==='accounts'
+ const credentials=st.roster===3
  const registered=users.filter(v=>v.kind==='registered').length
  const corporate=users.filter(v=>v.n&&v.stable&&[2,3,4].includes(v.r)).length
  const hint=mineOnly?'仅显示本机在所选日期有访问记录的账号。点击「看全部访客」查看官网注册名单。':
   credentials?'个人账号显示手机尾号和密码设置状态。企业账号由 Agent OS 管理。游客没有登录账号。':
-  '官网注册账号按全量展示，访问记录按所选日期筛选。'
+  '注册账号显示完整名单。访问次数按所选日期统计，企业账号的密码由 Agent OS 管理。'
  const status=directoryOnline===false?'账号库暂时无法连接，正在重试。'+(directoryRevision?'当前保留上次同步的名单。':''):
   directoryOnline===null?'正在同步官网账号…':hint
- const actions=credentials?link('go:users','用户列表'):seg('roster',['全部用户','官网注册','本期活跃'],st.roster||0)
- return card(credentials?'登录账号与密码状态':'账号与访问','<div class="roster-info"><div class="metricline">'+
+ const actions=seg('roster',['全部用户','官网注册','本期活跃','登录账号'],st.roster||0)
+ return card('账号与访问','<div class="roster-info"><div class="metricline">'+
   info(mineOnly?'本机活跃的注册账号':'官网注册账号',directoryRevision&&(!mineOnly||reportReady())?fmt(registered):'—')+
   info('企业类活跃账号',online===true&&reportReady()?fmt(corporate):'—')+
   info('稳定活跃账号',online===true&&reportReady()?fmt((credentials?accountRows(users):users).filter(v=>v.n&&v.stable).length):'—')+
@@ -78,5 +78,6 @@ function memberEmpty(){
  if(mineOnly)return empty('所选日期内本机暂无匹配账号',link('scopePilot','查看全部访客'))
  if(st.page==='users'&&st.roster===2)return empty('当前范围内暂无活跃用户',link('roster:0','查看全部用户'))
  if(Object.values(st.f).some(x=>x!==''&&x!=null))return empty('没有匹配的用户',link('reset','清空筛选条件'))
+ if(st.roster===3)return empty('当前范围暂无可显示登录状态的账号',link('roster:0','查看全部用户'))
  return empty(st.page==='accounts'?'暂无正式账号。注册成功后会自动同步。':'官网账号库暂无个人注册记录','<a class="btn sm" href="/personal.html#register" target="_blank" rel="noopener">打开官网注册 ↗</a>')
 }

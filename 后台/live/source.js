@@ -162,8 +162,9 @@ async function readEventBatch(url){
  }finally{clearTimeout(timer)}
 }
 let nxRevision = null
-const nxAvailable = () => nxRevision != null
+const nxAvailable = () => QuickReport.frame?!!QuickReport.frame.data.hasNx:nxRevision!=null
 async function syncLive(){
+ if(QuickReport.enabled&&modal.open&&$('#lookup'))return
  if(QuickReport.allowed())return QuickReport.sync()
  if(QuickReport.enabled)QuickReport.suspend()
  if(pilot&&st.page==='nx-materials')return

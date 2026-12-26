@@ -96,6 +96,16 @@ function pipeline(){
  let pending=leads.filter(l=>!l.status),hot=leads.filter(l=>!l.level),won=leads.filter(l=>l.status===2)
  let k=kpis([['活跃线索','BriefcaseBusiness',leads.length,'条','go:leads',0,null,pilot?'按账号和对象去重':'按账户和产品去重'],(pilot?['高意向','Target',hot.length,'条','filter:level:0:leads',0,null,'已确认受理']:['高意向','Target','—','','rules',0,null,'正式申请未接入']),['待跟进','Clock3',pending.length,'条','filter:status:0:leads',0,null,'其中高意向 '+pending.filter(l=>!l.level).length+' 条'],['已转化','BadgeCheck',won.length,'条','filter:status:2:leads',0,null,'标记占比 '+pct(won.length,leads.length)]])
  exp=exportRows('leads',leads)
+ if(pilot){
+   if(!leads.length)return k+card('线索明细',empty('本期暂无符合条件的线索。可查看预约流程中的受理情况。',link('go:journeys','查看预约漏斗'))+link('rules','查看意向规则'))
+   const summary=st.breakdown?columns(
+     card('意向产品排行',bars(leads,l=>l.p,'leads')),
+     card('线索跟进状态',donut('线索总数',statuses,statuses.map((_,i)=>leads.filter(l=>l.status===i).length),
+       statuses.map((_,i)=>'filter:status:'+i+':leads'),icon('Info',16)+'仅统计个人用户和生态伙伴')),true):''
+   const toggle='<div class="lead-breakdown"><button class="link" data-act="breakdown" aria-expanded="'+!!st.breakdown+'">'+
+     (st.breakdown?'收起':'展开')+'产品排行与跟进分布'+icon(st.breakdown?'ChevronUp':'ChevronDown',15)+'</button></div>'
+   return k+toggle+summary+listPage()
+ }
  if(!leads.length)return k+card('线索分析',empty('暂未产生符合条件的线索。请使用个人用户或伙伴登录后阅读产品资料。',openSite))
  return k+columns(card('意向产品排行',bars(leads,l=>l.p,'leads')),card('线索跟进状态',donut('线索总数',statuses,statuses.map((_,i)=>leads.filter(l=>l.status===i).length),statuses.map((_,i)=>'filter:status:'+i+':leads'),icon('Info',16)+'仅统计个人用户和生态伙伴')),true)+comparison()+card('优先跟进',table('leads',pending.slice(0,6),true),more('go:leads'),'list')
 }
