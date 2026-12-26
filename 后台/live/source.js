@@ -162,6 +162,12 @@ async function syncLive(){
      cursor=data.cursor
      changed=true
    }
+   if(pilot&&Number.isSafeInteger(data.nxDetailSince)&&raw.some(event=>event.raw.at<data.nxDetailSince)){
+     raw=raw.filter(event=>event.raw.at>=data.nxDetailSince)
+     visitStarts.clear()
+     for(const event of raw)visitStarts.set(event.v.id,Math.min(visitStarts.get(event.v.id)??Infinity,event.t))
+     changed=true
+   }
    const today=Math.floor(((data.now||Date.now())/1000+28800)/day)*day
    if(today!==base){base=today;changed=true}
  }catch{if(online!==false)changed=true;online=false}

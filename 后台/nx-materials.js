@@ -6,12 +6,27 @@ const nxKinds = ['onepage', 'pdf', 'video', 'demo']
 const nxUuid = '[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}'
 const nxUploadId = new RegExp('^' + nxUuid + '$')
 const nxTaskId = new RegExp('^t_' + nxUuid + '$')
+const nxPreviewId = new RegExp('^p_' + nxUuid + '$')
 const nxJobId = /^[0-9a-f]{64}$/
+const nxCaseId = value => typeof value === 'string' && /^\d{2}$/.test(value)
 const nxVersion = /^v\d+(?:\.\d+){0,7}(?:[-._][A-Za-z0-9]+)?$/i
-const nxExtensions = { onepage:/\.(jpe?g|png)$/i, pdf:/\.pdf$/i, video:/\.mp4$/i, demo:/\.zip$/i, pack:/\.zip$/i }
+const nxExtensions = { onepage:/\.(jpe?g|png)$/i, pdf:/\.(?:pdf|nxpdf\.zip)$/i, video:/\.mp4$/i, demo:/\.zip$/i, pack:/\.zip$/i }
 let nxUploadActive = false
+let nxAccess = null
 
-async function nxJobBody({ uploads, selected }) {
+function nxSetAccess(value) {
+  if (typeof value?.upload !== 'boolean' || typeof value?.review !== 'boolean') return null
+  const cases = Object.hasOwn(value,'case_ids') ? value.case_ids : ['01']
+  if (!Array.isArray(cases) || !cases.every(nxCaseId)) return null
+  return {
+    split:value.split_packages===true,
+    vacant:new Set(Array.isArray(value.draft_ids)?value.draft_ids.filter(nxCaseId):[]),
+    cases:new Set(cases), upload:value.upload === true, review:value.review === true,
+    confirm:value.confirm === true, publish:value.publish === true, feishu:value.feishu === true
+  }
+}
+
+async function nxJobBody({ caseId, uploads, selected }) {
   if (!Array.isArray(uploads) || !uploads.length || uploads.length > 4 ||
       !uploads.every(id => typeof id === 'string' && nxUploadId.test(id)) || new Set(uploads).size !== uploads.length ||
       !Array.isArray(selected) || !selected.length || new Set(selected).size !== selected.length ||
@@ -19,32 +34,111 @@ async function nxJobBody({ uploads, selected }) {
   const files = [...uploads].sort()
   const kinds = nxKinds.filter(kind => selected.includes(kind))
   // The API scopes the key to the authenticated actor and checks the request fingerprint.
-  const data = new TextEncoder().encode(JSON.stringify(['gtm-nx01', files, kinds]))
+  const data = new TextEncoder().encode(JSON.stringify(['gtm-nx'+caseId, files, kinds]))
   const hash = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', data)),
     byte => byte.toString(16).padStart(2, '0')).join('')
   const key = [hash.slice(0,8), hash.slice(8,12), '4'+hash.slice(13,16), '8'+hash.slice(17,20), hash.slice(20,32)].join('-')
-  return { case_id:'01', uploads:files, selected:kinds, idempotency_key:key }
+  return { case_id:caseId, uploads:files, selected:kinds, idempotency_key:key }
+}
+
+async function nxFetch({ path, method='GET', body, type }, timeout=20000) {
+  const response = await fetch(nxMaterialsApi+path,{
+    method, body, credentials:'same-origin', cache:'no-store', redirect:'error',
+    headers:type ? {'Content-Type':type} : {}, signal:AbortSignal.timeout(timeout)
+  })
+  return { status:response.status, body:await response.json().catch(() => null) }
+}
+
+function nxSameCase(item, caseId) {
+  return item && (Object.hasOwn(item,'case_id') ? item.case_id : '01') === caseId
+}
+
+function nxDecision(data) {
+  if (typeof data.preview_id !== 'string' || !nxPreviewId.test(data.preview_id) ||
+      typeof data.digest !== 'string' || !nxJobId.test(data.digest)) return null
+  return { preview_id:data.preview_id, digest:data.digest }
+}
+
+async function nxTaskAction(op, data, post) {
+  const {status,body:task} = await nxFetch({path:'tasks/'+data.id})
+  if (status!==200 || !nxSameCase(task,data.caseId) || task.task_id!==data.id) return null
+  const path = 'tasks/'+data.id+'/'+op
+  if (op==='recheck' && nxAccess.review && task.needs_recheck===true &&
+      nxPreviewId.test(data.preview_id) && data.preview_id===task.preview_id) return post(path,{preview_id:data.preview_id})
+  if (task.needs_recheck===true) return null
+  if (op==='inspect' && nxAccess.review && task.status==='unchanged') return post(path)
+  if (op==='freeze' && nxAccess.review && task.status==='draft' &&
+      Array.isArray(task.items) && task.items.some(item=>item.diff==='changed')) return post(path)
+  if (op==='reject' && nxAccess.confirm && task.status==='frozen' &&
+      typeof data.reason==='string' && data.reason.trim() && data.reason.trim().length<=256) {
+    return post(path,{reason:data.reason.trim()})
+  }
+  if (task.draft_case) return null
+  const decision=nxDecision(data)
+  if (!decision || decision.preview_id!==task.preview_id || decision.digest!==task.digest) return null
+  if (op==='publish' && nxAccess.publish && task.status==='confirmed') return post(path,decision)
+  if (op==='confirm' && nxAccess.confirm && task.status==='frozen' &&
+      ['business','authorization','redaction'].every(key=>data.approval?.[key]===true)) {
+    return post(path,{...decision,approval:{business:true,authorization:true,redaction:true}})
+  }
+  return null
 }
 
 async function nxMaterialsRequest(op, data) {
   const get = path => ({ path, method:'GET' })
   const post = (path, body = {}) => ({ path, method:'POST', body:JSON.stringify(body), type:'application/json' })
-  if (['catalog', 'uploads', 'jobs', 'tasks'].includes(op)) return get(op)
-  if (op === 'history' && /^\d{2}$/.test(data.caseId) && nxKinds.includes(data.kind)) return get('history?case_id='+data.caseId+'&kind='+data.kind)
-  if (op === 'submit') {
-    const body = await nxJobBody(data)
-    return body && post('jobs',body)
+  if (op === 'catalog') return get(op)
+  if (op === 'history' && nxCaseId(data.caseId) && nxKinds.includes(data.kind)) return get('history?case_id='+data.caseId+'&kind='+data.kind)
+  if (op==='claim' && nxAccess?.upload && nxAccess.review && nxAccess.vacant.has(data.caseId)) {
+    const body={case_id:data.caseId}
+    for(const [key,max] of Object.entries({title:100,industry:64,scene:80,summary:256})){
+      const value=data[key]
+      if(typeof value!=='string'||(key!=='summary'&&!value.trim())||value.length>max)return null
+      body[key]=value.trim()
+    }
+    return post('drafts',body)
   }
-  if (op === 'retry' && typeof data.id === 'string' && nxJobId.test(data.id)) return post('jobs/'+data.id+'/retry')
+  if (!nxAccess?.cases.has(data.caseId) || !['upload','review','confirm','publish'].some(role=>nxAccess[role])) return null
+  if (nxAccess.upload && nxAccess.split && typeof data.id==='string' && nxUploadId.test(data.id)) {
+    const path='packages/'+data.id
+    if(data.outer!=null&&(!Number.isSafeInteger(data.outer)||data.outer<0||data.outer>=512))return null
+    if(op==='split')return get(path+(data.outer==null?'':'?outer='+data.outer))
+    if(op==='separate' && nxAccess.cases.has(data.target) && nxKinds.includes(data.kind) &&
+       typeof data.version==='string' && nxVersion.test(data.version) && typeof data.member==='string' &&
+       Number.isInteger(data.index) && data.index>=0 && data.index<512 && nxJobId.test(data.sha256) &&
+       (!data.date||/^\d{4}-\d{2}-\d{2}$/.test(data.date)))return post(path+'/stage',{
+       ...(data.outer!=null&&{outer:data.outer}),index:data.index,member:data.member,kind:data.kind,sha256:data.sha256,case_id:data.target,version:data.version,
+       ...(data.date&&{source_date:data.date})})
+  }
+  if (nxAccess.review && nxAccess.feishu) {
+    if (op==='sourceList') return get('sources/feishu')
+    if (op==='sourceJobRetry' && typeof data.id==='string' && nxJobId.test(data.id))return post('sources/feishu/jobs/'+data.id+'/retry')
+    if (op==='sourceRetry' && typeof data.record==='string' && /^rec[A-Za-z0-9_-]{3,64}$/.test(data.record))
+      return post('sources/feishu/'+data.record+'/retry')
+  }
+  if (op === 'tasks' || (nxAccess.upload && (op === 'uploads' || op === 'jobs'))) return get(op)
+  if (op === 'submit') {
+    const body = nxAccess.upload && await nxJobBody(data)
+    if (!body) return null
+    const {status,body:records} = await nxFetch({path:'uploads'})
+    if (status!==200 || !Array.isArray(records?.items) || !body.uploads.every(id=>
+      records.items.some(item=>nxSameCase(item,data.caseId)&&item.upload_id===id))) return null
+    return post('jobs',body)
+  }
+  if (op === 'retry' && nxAccess.upload && typeof data.id === 'string' && nxJobId.test(data.id)) {
+    const {status,body:job} = await nxFetch({path:'jobs/'+data.id})
+    if (status===200 && nxSameCase(job,data.caseId) && job.job_id===data.id && job.status==='failed') return post('jobs/'+data.id+'/retry')
+    return null
+  }
   if (typeof data.id === 'string' && nxTaskId.test(data.id)) {
     if (op === 'task') return get('tasks/'+data.id)
-    if (op === 'inspect' || op === 'freeze') return post('tasks/'+data.id+'/'+op)
+    if (['inspect','freeze','recheck','confirm','reject','publish'].includes(op)) return nxTaskAction(op,data,post)
   }
-  if (op !== 'upload' || !(data.file instanceof File) || !Object.hasOwn(nxExtensions,data.kind)) return null
+  if (op !== 'upload' || !nxAccess.upload || !(data.file instanceof File) || !Object.hasOwn(nxExtensions,data.kind)) return null
   const { file, kind, version, date } = data
   if (file.size < 1 || file.size > 220 * 1024 * 1024 || file.name.length > 160 ||
       /^[.]|[/\\\x00-\x1f\x7f]/.test(file.name) || !nxExtensions[kind].test(file.name)) return null
-  const query = new URLSearchParams({case_id:'01',kind,file:file.name})
+  const query = new URLSearchParams({case_id:data.caseId,kind,file:file.name})
   if (kind !== 'pack') {
     if (typeof version !== 'string' || !nxVersion.test(version) ||
         (date && (typeof date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(date)))) return null
@@ -60,20 +154,27 @@ window.addEventListener('message', async event => {
       data?.type !== 'gtm:nx01' || event.ports.length !== 1) return
   const [port] = event.ports
   const reply = value => port.postMessage(value)
+  const params = data.params || {}
   let reserved = false
   try {
-    const request = await nxMaterialsRequest(data.op,data.params || {})
+    if (data.op==='catalog') nxAccess=null
+    const request = await nxMaterialsRequest(data.op,params)
     if (!request) return reply({ status:400 })
     if (data.op === 'upload') {
       if (nxUploadActive) return reply({ status:429 })
       nxUploadActive = reserved = true
     }
-    const response = await fetch(nxMaterialsApi+request.path,{
-      method:request.method, body:request.body, credentials:'same-origin', cache:'no-store', redirect:'error',
-      headers:request.type ? {'Content-Type':request.type} : {}, signal:AbortSignal.timeout(reserved || data.op === 'inspect' ? 590000 : 20000)
-    })
-    const body = await response.json().catch(() => null)
-    reply({ status:response.status, body })
+    const result = await nxFetch(request,reserved || ['inspect','publish'].includes(data.op) ? 590000 : 20000)
+    if (result.status===200) {
+      if (data.op==='catalog') nxAccess=Array.isArray(result.body?.items) ? nxSetAccess(result.body.capabilities) : null
+      if (['uploads','jobs','tasks'].includes(data.op) && Array.isArray(result.body?.items)) {
+        result.body={items:result.body.items.filter(item=>nxSameCase(item,params.caseId))}
+      }
+      if(data.op==='separate'&&!nxSameCase(result.body,params.target))return reply({status:409})
+      if (['split','claim','task','inspect','freeze','recheck','confirm','reject','publish','upload','submit','retry'].includes(data.op) &&
+          !nxSameCase(result.body,params.caseId)) return reply({status:409})
+    }
+    reply(result)
   } catch {
     reply({ status:503 })
   } finally {

@@ -8,7 +8,22 @@ const nxReport = (() => {
   const release = x => x.basis==='target' ? x.target_release_id : x.release_id
   const version = x => x.attribution==='verified' && x.source_version || status(x)
   const classic = x => x.kind&&x.case_id?[version(x),release(x)||'—',variant(x),status(x)]:['—','—','—','—']
-  const bucket = x => JSON.stringify([x.day,x.case_id,x.kind,release(x),x.variant||null,x.attribution,x.version])
+  const bucket = x => JSON.stringify([x.day,x.case_id,x.kind,release(x),x.variant||null,x.attribution,x.version,x.basis])
+  const verified = x => ['verified','unversioned'].includes(x.attribution)
+  function tracedEvent(id) {
+    return raw.find(e=>e.raw.id===id && (!mineOnly||e.v.visitor===currentBrowser));
+  }
+  function actionEvents(event) {
+    const x=event.raw;
+    if (!x.action||!x.visitor||!x.visit) return [event];
+    return raw.filter(v=>v.raw.visit===x.visit && v.raw.visitor===x.visitor &&
+      v.raw.case_id===x.case_id && v.raw.kind===x.kind && v.raw.action===x.action)
+      .sort((a,b)=>a.t-b.t);
+  }
+  function publishLookup(x,target) {
+    if (target) return x.target_verified ? x.target_release_id : null;
+    return x.basis==='actual'&&verified(x) ? x.release_id : null;
+  }
   const duration = ms => (ms/1000).toFixed(1)+' 秒'
   let archive={}, groups=[],review=[]
   // Union of observed intervals, not a sum of watch time or a per-user average.
@@ -60,7 +75,7 @@ const nxReport = (() => {
   function describe(x) {
     if (!x.case_id || !x.kind || x.attribution==='na') return ''
     const target=x.basis==='target'?'目标素材':'实际资源'
-    return [kinds[x.kind],target,version(x),variant(x),x.crossed?'点击与交付版本不同':'']
+    return [kinds[x.kind],target,version(x),variant(x),x.crossed?'目标与实际版本不同':'']
       .filter(s=>s&&s!=='—').join(' · ')
   }
   function trace(x) {
@@ -69,19 +84,20 @@ const nxReport = (() => {
     return '<div class="nx-trace">'+(release(x)?link('nxTrace:'+x.id,esc(text)):esc(text))+'</div>'
   }
   function showTrace(id) {
-    const e=events.find(v=>v.raw.id===id)
+    const e=tracedEvent(id)
     if(!e)return
     const x=e.raw
     const pairs=[['案例',nameOf(x.obj)],['素材',kinds[x.kind]],['归属',status(x)],['原始版号',x.source_version],
       ['目标发布',x.target_release_id],['目标版号',x.target_source_version],['实际发布',x.release_id],
       ['发布批次',x.batch_id],['生效时间',x.effective_at],['素材修订',x.asset_version_id],
       ['实际文件',x.file_id],['用途',variant(x)],['技术标识',x.version],['动作',x.action],['数据环境',x.environment]]
-    const related=x.action?events.filter(v=>v.v.id===e.v.id&&v.raw.action===x.action):[e]
+    const related=actionEvents(e)
     const buttons=btn('visit:'+e.v.id+':'+id,'返回轨迹')+
-      (release(x)?btn('nxScope:'+id,'查看这次发布','btn primary'):'')
-    popup('发布追溯', (x.crossed?'<p class="nx-warning">点击与交付版本不同，实际使用按交付文件统计。</p>':'')+
+      (publishLookup(x,true) ? btn('nxTarget:'+id,'查看目标发布') : '')+
+      (publishLookup(x,false) ? btn('nxScope:'+id,'查看实际发布','btn primary') : '')
+    popup('发布追溯', (x.crossed?'<p class="nx-warning">目标与实际版本不同，实际使用按交付文件统计。</p>':'')+
       '<dl class="nx-facts">'+pairs.map(([label,val])=>'<dt>'+label+'</dt><dd>'+esc(val||'—')+'</dd>').join('')+'</dl>'+
-      ch('同一次操作')+timeline(related.slice().reverse(),id),buttons)
+      ch('同一次操作')+timeline(related,id,true),buttons)
   }
   const csvHead=['案例编号','素材类型','原始版号','目标发布','实际发布','素材修订','发布批次','实际文件','用途','归属状态','跨版','操作编号','技术标识','接收时间','统计分区','数据环境','目标版号','发布生效时间','归属依据']
   const csvRow=x=>[x.case_id,x.kind,x.source_version,x.target_release_id,x.release_id,x.asset_version_id,x.batch_id,
@@ -102,21 +118,30 @@ const nxReport = (() => {
     const cache=archive={key}
     ;(async()=>{
       try {
-        let offset=0
-        const items=[]
-        do {
-          const url=collector+'nx-daily?'+new URLSearchParams({from,to,offset})
-          const r=await fetch(url,{cache:'no-store',signal:AbortSignal.timeout(8000)})
-          if(!r.ok)throw Error()
-          const d=await r.json()
-          if(d.env!=='production'||!Array.isArray(d.items))throw Error()
-          cache.earliest=d.earliest
-          if(archive!==cache)return
-          items.push(...d.items)
-          if(d.next!==null&&(!Number.isSafeInteger(d.next)||d.next<=offset))throw Error()
-          offset=d.next
-        }while(offset!==null)
-        cache.items=items
+        // A late event can change the ordered archive between pages.
+        // Discard a mixed result, retry once, and only export a complete snapshot.
+        for(let attempt=0;attempt<2;attempt++){
+          let offset=0,snapshot,stale=false;
+          const items=[];
+          do {
+            if(archive!==cache)return;
+            const params=new URLSearchParams({from,to,offset,...(snapshot&&{snapshot})});
+            const response=await fetch(collector+'nx-daily?'+params,
+              {cache:'no-store',signal:AbortSignal.timeout(8000)});
+            if(response.status===409){stale=true;break}
+            if(!response.ok)throw Error();
+            const data=await response.json();
+            if(data.env!=='production'||!Array.isArray(data.items))throw Error();
+            if(snapshot&&data.snapshot!==snapshot){stale=true;break}
+            snapshot=data.snapshot;
+            cache.earliest=data.earliest;
+            items.push(...data.items);
+            if(data.next!==null&&(!Number.isSafeInteger(data.next)||data.next<=offset))throw Error();
+            offset=data.next;
+          }while(offset!==null);
+          if(!stale){cache.items=items;break}
+        }
+        if(!cache.items)throw Error();
       }catch{cache.error=true}
       if(archive===cache&&st.page==='materials'&&st.f.nxMode==='daily'){
         changed=true
@@ -148,11 +173,11 @@ const nxReport = (() => {
     const data=all.filter(x=>filters.every(([key])=>!st.f[key]||st.f[key]===value(x,key)))
     groups=summarize(data,daily)
     review=daily?[]:data.filter(x=>x.attribution!=='verified'||x.crossed)
-    const head=[...(daily?['北京日期']:[]),'案例','素材','原始版号','发布 ID','用途','归属状态',
+    const head=[...(daily?['北京日期']:[]),'案例','素材','原始版号','发布 ID','用途','归属状态','依据',
       '记录总数','点击','阅读记录','阅读时长','实播时长',...(daily?[]:['视频区间覆盖']),'Demo 启动','成功交付','拦截','异常',...(daily?[]:['去重访客']),'发布批次','技术标识','数据环境']
     const cells=groups.map(g=>{
       const x=g.x
-      return [...(daily?[x.day]:[]),nameOf(x.obj),kinds[x.kind],version(x),release(x)||'—',variant(x),status(x),
+      return [...(daily?[x.day]:[]),nameOf(x.obj),kinds[x.kind],version(x),release(x)||'—',variant(x),status(x),x.basis==='target'?'目标':'实际',
         g.total,g.clicks,g.reads,duration(g.readMs),duration(g.playMs),
         ...(daily?[]:[g.coverage==null?'—':(100*g.coverage).toFixed(1)+'%']),g.demos,g.delivered,g.gates,g.errors,
         ...(daily?[]:[g.people.size]),x.batch_id||'—',x.version||'—',x.environment||'—']
@@ -161,7 +186,7 @@ const nxReport = (() => {
     const missing=groups.filter(g=>['unknown','pending'].includes(g.x.attribution))
     const hint=daily?'按北京时间保留 24 个月。超出明细期限仅保留汇总，不能还原轨迹或累加每日访客。'+
       (response.earliest&&from<response.earliest?'所选期间仅 '+esc(response.earliest)+' 起可查。':''):
-      '同版多次发布分开统计。点击行查看明细。访客按所选期间去重。视频覆盖按用途合并所有已播放区间，重复片段只算一次。'
+      '同版多次发布分开统计。点击和交付各自计数。点击行可查看明细。访客按所选期间去重，视频覆盖按用途合并已播放区间。'
     const summaryLine=summary([['涉及发布',uniq(data.filter(x=>['verified','unversioned'].includes(x.attribution)).map(release).filter(Boolean)).length],
       ['素材点击',sum(groups,g=>g.clicks)],['成功交付',sum(groups,g=>g.delivered)],
       ['待核或待同步记录',sum(missing,g=>g.total)],...(daily?[]:[['去重访客',uniq(data.map(x=>x.visitor).filter(Boolean)).length]])])
@@ -182,9 +207,17 @@ const nxReport = (() => {
       return
     }
     if(a==='nxTrace'){showTrace(x);return}
-    if(a==='nxScope') {
-      const e=events.find(v=>v.raw.id===x)
-      if(e)navigate('materials',{release:release(e.raw)})
+    if(a==='nxScope'||a==='nxTarget') {
+      const e=tracedEvent(x);
+      const target=a==='nxTarget';
+      const releaseId=e&&publishLookup(e.raw,target);
+      if(!releaseId)return;
+      // A one-day delivery view can point to a late click from a different day.
+      const origin=target ? actionEvents(e).find(item=>item.raw.name==='element_click' &&
+        publishLookup(item.raw,true)===releaseId) : e;
+      const offset=origin ? (base-Math.floor(origin.t/day)*day)/day : st.offset;
+      const outside=offset>=0&&offset<=59&&(offset<st.offset||offset>=st.offset+st.days);
+      navigate('materials',{release:releaseId},outside?{days:1,offset}:{});
       return
     }
     if(a==='nxDetail') {
@@ -194,7 +227,10 @@ const nxReport = (() => {
       navigate('events',{nxBucket:bucket({...item,day:undefined})},options)
       return
     }
-    if(a==='nxMode')st.f={nxMode:['detail','daily','classic'][+x]}
+    if(a==='nxMode'){
+      const mode=['detail','daily','classic'][+x];
+      st.f={nxMode:mode,...(mode!=='classic'&&st.f.release&&{release:st.f.release})};
+    }
     if(a==='nxReset')st.f={nxMode:st.f.nxMode}
     if(a==='nxRefresh')archive={}
     if(a==='nxQuery'){
