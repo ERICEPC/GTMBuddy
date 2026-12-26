@@ -153,15 +153,20 @@ window.addEventListener('message', async event => {
   if (!materialsFrame || event.source !== materialsFrame.contentWindow || event.origin !== 'null' ||
       data?.type !== 'gtm:nx01' || event.ports.length !== 1) return
   const [port] = event.ports
-  const reply = value => port.postMessage(value)
+  try { port.postMessage(await nxDispatch(data)) }
+  finally { port.close() }
+})
+
+// Owner and iframe requests share validation, concurrency, and receipt checks.
+async function nxDispatch(data) {
   const params = data.params || {}
   let reserved = false
   try {
     if (data.op==='catalog') nxAccess=null
     const request = await nxMaterialsRequest(data.op,params)
-    if (!request) return reply({ status:400 })
+    if (!request) return { status:400 }
     if (data.op === 'upload') {
-      if (nxUploadActive) return reply({ status:429 })
+      if (nxUploadActive) return { status:429 }
       nxUploadActive = reserved = true
     }
     const result = await nxFetch(request,reserved || ['inspect','publish'].includes(data.op) ? 590000 : 20000)
@@ -179,18 +184,105 @@ window.addEventListener('message', async event => {
       if (['uploads','jobs','tasks'].includes(data.op) && Array.isArray(result.body?.items)) {
         result.body={items:result.body.items.filter(item=>nxSameCase(item,params.caseId))}
       }
-      if(data.op==='separate'&&!nxSameCase(result.body,params.target))return reply({status:409})
+      if(data.op==='separate'&&!nxSameCase(result.body,params.target))return {status:409}
       if (['split','claim','task','inspect','freeze','recheck','confirm','reject','publish','upload','submit','retry'].includes(data.op) &&
-          !nxSameCase(result.body,params.caseId)) return reply({status:409})
+          !nxSameCase(result.body,params.caseId)) return {status:409}
     }
-    reply(result)
+    return result
   } catch {
-    reply({ status:503 })
+    return { status:503 }
   } finally {
     if (reserved) nxUploadActive = false
-    port.close()
+    if (data.op==='catalog' || !nxAccess) nxSyncPackEntry()
   }
-})
+}
+
+// The native chooser stays in the top document. A sandboxed frame never
+// receives a File, a temporary path, or an extra permission for this entry.
+function nxOwnerCanStagePack() {
+  const params=new URLSearchParams(location.hash.split('?')[1] || '')
+  return (!params.has('site') || params.get('site')==='main') &&
+    location.pathname==='/gtm/live/' && materialsFrame?.isConnected && !materialsFrame.hidden &&
+    document.querySelector('#top .nx-owner-action')?.dataset.signedIn==='true' &&
+    nxAccess?.cases.has('01') && nxAccess.upload && nxAccess.review && !nxAccess.confirm && !nxAccess.publish
+}
+
+function nxSyncPackEntry() {
+  const account=document.querySelector('#top .nx-owner-action')
+  const button=document.querySelector('#top .nx-owner-pack')
+  if(!nxOwnerCanStagePack()) { button?.remove(); return }
+  if(button) return
+  const open=document.createElement('button')
+  open.type='button'
+  open.className='btn os-materials-shortcut nx-owner-pack'
+  open.textContent='01 整包'
+  open.title='暂存医院 AI 一体化的规范 ZIP'
+  open.setAttribute('aria-haspopup','dialog')
+  open.addEventListener('click',nxOpenPack)
+  account.before(open)
+}
+
+function nxOpenPack() {
+  if(!nxOwnerCanStagePack() || document.querySelector('dialog.nx-owner-upload')) return
+  const panel=document.createElement('dialog')
+  panel.className='nx-owner-upload'
+  panel.setAttribute('aria-labelledby','nx-owner-pack-title')
+  panel.innerHTML=`<h2 id="nx-owner-pack-title">01 · 医院 AI 一体化</h2>
+    <p>选择含清单与四类原件的规范 ZIP，最大 220 MiB。暂存后单独提交核验，官网现版保持不变。</p>
+    <label>01 号规范整包原件<input type="file" accept=".zip"></label>
+    <p role="status" aria-live="polite">选择文件后，核对名称和大小。</p>
+    <div><button type="button" class="btn" data-cancel>取消</button>
+    <button type="button" class="btn" data-stage disabled>暂存至 01 号</button></div>`
+  const fileInput=panel.querySelector('input')
+  const stage=panel.querySelector('[data-stage]')
+  const cancel=panel.querySelector('[data-cancel]')
+  const status=panel.querySelector('[role=status]')
+  let busy=false
+  const note=(message,error=false)=>{
+    status.textContent=message
+    status.classList.toggle('nx-owner-error',error)
+  }
+  cancel.addEventListener('click',()=>{if(!busy)panel.close()})
+  panel.addEventListener('cancel',event=>{if(busy)event.preventDefault()})
+  panel.addEventListener('close',()=>panel.remove(),{once:true})
+  fileInput.addEventListener('change',()=>{
+    const file=fileInput.files[0]
+    stage.disabled=true
+    if(!file)return note('请选择规范 ZIP。')
+    if(!nxExtensions.pack.test(file.name)||!file.size||file.size>220*1024*1024)
+      return note('请选择不超过 220 MiB 的非空 ZIP。',true)
+    stage.disabled=false
+    note(file.name+' · '+(file.size/1048576).toFixed(2)+' MiB · 尚未上传')
+  })
+  stage.addEventListener('click',async()=>{
+    if(busy||!fileInput.files.length)return
+    if(!nxOwnerCanStagePack())return note('请关闭窗口并重新检查 01 号操作权限。',true)
+    const file=fileInput.files[0]
+    busy=fileInput.disabled=stage.disabled=cancel.disabled=true
+    note('正在上传至 01 号，请保持页面打开。')
+    const {status:code,body}=await nxDispatch({op:'upload',params:{caseId:'01',kind:'pack',file}})
+    busy=cancel.disabled=false
+    if(code===200 && body?.case_id==='01' && body.kind==='pack' && nxUploadId.test(body.upload_id) &&
+       body.file===file.name && body.size===file.size && /^[0-9a-f]{64}$/.test(body.sha256)) {
+      fileInput.value=''
+      stage.hidden=true
+      cancel.textContent='完成'
+      note('已暂存 '+body.file+'。进入 01 号验收，勾选整包并提交核验。已在验收页时请先点「刷新任务」。'+
+        (body.storage_warning?' 私有存储接近容量上限。':''),!!body.storage_warning)
+      return
+    }
+    if(code===401||code===403) {
+      cancel.textContent='关闭'
+      note('未获授权，请关闭窗口并重新登录或检查权限。',true)
+    } else {
+      fileInput.disabled=stage.disabled=false
+      note(code===429?'上传忙，请等待当前上传完成。':code===400?'文件不符合规范，请检查文件名、格式与大小。':
+        code===507?'私有存储空间不足，请联系维护人员。':'未能核实暂存结果。请先在 01 号刷新任务，避免重复提交。',true)
+    }
+  })
+  document.body.append(panel)
+  panel.showModal()
+}
 
 function openMaterialsCatalog(){
   // The embedded page has an opaque origin. This command contains no user data.
@@ -230,6 +322,7 @@ async function nxReviewAccount() {
       } catch { action.disabled=false; action.textContent='退出失败，重试' }
     })
     account.replaceWith(action)
+    nxSyncPackEntry()
     if(signedIn && materialsFrame && !materialsFrame.hidden) {
       const check=()=>materialsFrame?.contentWindow?.postMessage('gtm:refresh-materials','*')
       materialsFrame.addEventListener('load',check,{once:true})
@@ -251,6 +344,7 @@ function showMaterialsPanel(main,content,active){
   }
   // Keep this page mounted so existing drafts survive navigation within the dashboard.
   if(materialsFrame)materialsFrame.hidden=!active
+  nxSyncPackEntry()
   if(active)nxReviewAccount()
   return active
 }
