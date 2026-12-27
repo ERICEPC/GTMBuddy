@@ -359,6 +359,9 @@ tr:hover .case-link svg,.case-link:focus-visible svg{opacity:1}
 @media(max-width:530px){#nx-work>.version-head{top:-15px;margin:-15px -15px 8px;padding:11px 15px}#nx-work>.version-head h2{font-size:15px}}
 .nx-intake{display:grid;gap:10px;margin:12px 0}
 .nx-input{display:grid;grid-template-columns:1fr minmax(108px,.55fr) minmax(122px,.65fr) auto;gap:8px;align-items:end;padding:10px;background:var(--soft);border-radius:9px}
+.nx-local-view{padding:10px 12px;background:var(--soft);border-radius:10px;font-size:13px}
+.nx-local-view video{display:block;width:100%;max-height:40dvh;aspect-ratio:16/9;object-fit:contain;background:#10192a;border-radius:7px;margin:8px 0}
+.nx-local-view button{float:right}
 .nx-input label{display:grid;gap:4px;font-size:12px;min-width:0}
 .nx-input input{min-height:35px;padding:4px 6px;font-size:13px}
 .nx-input input[type=file]{padding:5px 0}
@@ -1339,6 +1342,65 @@ async function nxRefresh(model,restore=false){
   if(results.some(result=>result.status==='rejected'))nxNote('部分记录暂时无法读取，请刷新任务。',true);
  }finally{model.refreshing=false}
 }
+// Keep each local movie within the file picker that selected it. The main
+// dashboard only checks the ZIP directory and video digest for this input.
+let nxLocalCheck=null;
+function nxClearLocal(){
+ const old=nxLocalCheck;
+ nxLocalCheck=null;
+ if(!old)return;
+ old.video.onerror=old.video.onloadedmetadata=null;
+ if(old.url){
+  old.video.pause();
+  old.video.removeAttribute('src');
+  old.video.load();
+  URL.revokeObjectURL(old.url);
+ }
+ old.box.remove();
+}
+async function nxShowLocal(model,input,matches){
+ const row=input.closest('[data-intake]'),kind=row.dataset.intake;
+ if(!['pack','video'].includes(kind)||model.caseId!=='01')return;
+ nxClearLocal();
+ const file=input.files[0];
+ if(!file||file.size>220*1024*1024||!file.size||!file.name.toLowerCase().endsWith(kind==='video'?'.mp4':'.zip'))return;
+ const box=document.createElement('section'),note=document.createElement('span');
+ const close=document.createElement('button'),video=document.createElement('video');
+ const current=nxLocalCheck={box,video,input};
+ const here=()=>nxIsCurrent(model)&&nxLocalCheck===current&&input.files[0]===file;
+ box.className='nx-local-view';
+ close.type='button';close.className='text';close.textContent='关闭试看';close.onclick=nxClearLocal;
+ note.setAttribute('role','status');note.textContent='正在读取本机原片…';
+ box.append(close,note);row.after(box);
+ try{
+  let source=file,version=matches.length===1?matches[0]:'';
+  if(kind==='pack'){
+   const info=await nxCall('locateVideo',{caseId:model.caseId,file});
+   if(!here())return;
+   if(!Number.isSafeInteger(info.at)||!Number.isSafeInteger(info.size)||info.at<0||info.size<12||
+      info.at+info.size>file.size||typeof info.version!=='string')throw Error();
+   version=info.version;
+   source=file.slice(info.at,info.at+info.size,'video/mp4');
+  }else{
+   if(matches.length>1||await file.slice(4,8).text()!=='ftyp')throw Error();
+   source=file.slice(0,file.size,'video/mp4');
+  }
+  if(!here())return;
+  current.url=URL.createObjectURL(source);
+  video.controls=video.playsInline=video.muted=true;
+  video.setAttribute('aria-label','01 号本机原片');
+  video.onloadedmetadata=()=>{
+   if(here())note.textContent='本机原片 · '+(version||'版号待核对')+' · '+video.videoHeight+'p · 尚未上传';
+  };
+  video.onerror=()=>{if(here())note.textContent='浏览器暂时无法播放此原件。'};
+  box.append(video);
+  video.src=current.url;
+  video.play().catch(()=>{if(here()&&!video.error)note.textContent='本机原片 · 请点击播放，尚未上传。'});
+ }catch{
+  if(here())note.textContent=kind==='pack'?'此包无法本机试看。仅支持含视频和清单的规范整包，混合包请暂存后拆分。':'无法本机试看，请检查视频和版号。';
+ }
+}
+window.addEventListener('pagehide',nxClearLocal);
 async function nxUpload(model,row){
  const input=row.querySelector('[type=file]'),file=input.files[0],kind=row.dataset.intake,feedback=row.querySelector('output');
  if(!file)throw Error('请选择原件。');
@@ -1358,6 +1420,7 @@ async function nxUpload(model,row){
   model.uploads=[result,...model.uploads.filter(item=>item.upload_id!==result.upload_id)];
   nxSetPicked(model,result,true);nxDrawUploads(model);
   if(result.storage_warning)$('nx-capacity').hidden=false;
+  if(nxLocalCheck?.input===input)nxClearLocal();
   feedback.textContent='已暂存。';input.value='';
  }catch(error){feedback.classList.add('error');feedback.textContent=error.message;throw error}
  finally{fields.forEach(field=>{field.disabled=false})}
@@ -1471,6 +1534,7 @@ nxWork.addEventListener('change',event=>{
   const version=input.closest('[data-intake]').querySelector('[data-version]');
   const matches=nxVersionFrom(input.files[0]?.name||'');
   if(version)version.value=matches.length===1?matches[0]:'';
+  nxShowLocal(model,input,matches);
  }else if(input.matches('[data-nx-upload-id]')){
   const item=model.uploads.find(upload=>upload.upload_id===input.dataset.nxUploadId);
   if(!item)return;
@@ -1487,6 +1551,7 @@ function nxDecisionButtons(){
 nxWork.addEventListener('input',nxDecisionButtons);
 nxWork.addEventListener('close',()=>{
  if(nxWork.open)return;
+ nxClearLocal();
  clearTimeout(nxModel?.timer);
  for(const i of materialKinds.keys()){
   const key=nxModel?.caseId+':'+i;nxArchive.delete(key);nxPending.delete(key);
@@ -1495,6 +1560,7 @@ nxWork.addEventListener('close',()=>{
 });
 
 window.addEventListener('message',event=>{
+ if(embeddedInGtm&&event.source===window.parent&&event.origin===location.origin&&event.data==='gtm:close-local-video')nxClearLocal();
  if(embeddedInGtm&&event.source===window.parent&&event.origin===location.origin&&event.data==='gtm:refresh-materials'){
   const check=app.querySelector('[data-nx="check"][data-nx-case="01"]');
   if(check&&!nxChecking&&!nxWork.open)nxCheck(check);
