@@ -1,0 +1,97 @@
+'use strict';
+const {test}=require('node:test');
+const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const path=require('node:path');
+const vm=require('node:vm');
+const {webcrypto,randomUUID}=require('node:crypto');
+const {File}=require('node:buffer');
+
+function fixture() {
+  const ctx=vm.createContext({File,TextEncoder,TextDecoder,URLSearchParams,crypto:webcrypto,window:{addEventListener(){}}});
+  vm.runInContext(fs.readFileSync(path.join(__dirname,'../后台/nx-materials.js'),'utf8'),ctx);
+  const items=['01','02','03','04','05','06','07','08'].flatMap((case_id,i)=>
+    ['onepage','pdf','video','demo'].map(kind=>({case_id,kind,name:i===0?'医院 AI 一体化':'样本'+i,
+      handbook_id:case_id+'01',status:'current',release_id:'r_'+randomUUID(),source_version:kind==='demo'?null:'v1.1'})));
+  const capabilities={publication:'catalog',auto_update_cases:[...new Set(items.map(i=>i.case_id))],auto_update:true,environment:'production',case_ids:[...new Set(items.map(i=>i.case_id))],upload:true,review:true};
+  const cases=ctx.nxBatchIndex({items,capabilities});
+  const guess=(name,content='test',fallback='')=>ctx.nxBatchGuess(new File([content],name),cases,fallback);
+  return {ctx,items,capabilities,cases,guess};
+}
+
+test('only a complete, enabled production catalogue allows an automatic replacement',()=>{
+  const {ctx,items,capabilities}=fixture();
+  for(const extra of [{auto_update:false},{publication:'pilot'},{auto_update_cases:[]},{environment:'local'},{review:false},{upload:false}])
+    assert.throws(()=>ctx.nxBatchIndex({items,capabilities:{...capabilities,...extra}}));
+  assert.throws(()=>ctx.nxBatchIndex({items:items.slice(1),capabilities}));
+  assert.throws(()=>ctx.nxBatchIndex({items:items.slice(4),capabilities}));
+  assert.throws(()=>ctx.nxBatchIndex({items:[...items,items[0]],capabilities}));
+});
+
+test('filename, handbook code, exact title and owner input stay in the corresponding slot',()=>{
+  const {ctx,cases,guess}=fixture();
+  for(const [name,kind,version] of [['01-onepage_v1.2.jpg','onepage','v1.2'],['0101-视频_v2.0.mp4','video','v2.0'],
+    ['医院AI一体化_v1.7.pdf','pdf','v1.7'],['01-方案_v1.2.nxpdf.zip','pdf','v1.2']]){
+    const row=guess(name);
+    assert.equal(row.kind,kind);
+    assert.equal(row.version,version);
+    assert.equal(row.caseId,'01');
+    assert.equal(ctx.nxBatchReview(row,cases).error,'');
+    assert.ok(ctx.nxBatchReview({...row,caseId:'02'},cases).error);
+  }
+  for(const name of ['01-a_v1.1_v2.0.jpg','99_v1.1.jpg','01-a.pptx','02-医院AI一体化_v2.0.jpg'])
+    assert.ok(guess(name).issue,name);
+  const demo=guess('Demo_v1.2.zip','bytes','01');
+  assert.equal(ctx.nxBatchReview(demo,cases).unknown,true);
+  assert.ok(ctx.nxBatchReview(demo,cases).error);
+  assert.equal(ctx.nxBatchReview({...demo,ownerCheck:true},cases).error,'');
+  const missing=guess('video.mp4');
+  assert.ok(ctx.nxBatchReview(missing,cases).error);
+  assert.equal(ctx.nxBatchReview({...missing,caseId:'03',version:'v2'},cases).error,'');
+});
+
+test('a queue can exceed four files and never silently elects conflicting candidates',async()=>{
+  const {ctx,cases,guess}=fixture();
+  const many=[...cases.values()].flatMap(c=>['jpg','pdf','mp4'].map(ext=>guess(c.id+'_v4.0.'+ext)));
+  assert.equal(many.length,24);
+  assert.equal((await ctx.nxBatchChoose(many)).size,0);
+  const a=guess('01-a_v1.9.jpg'),b=guess('01-b_v1.10.jpg'),c=guess('01-c_v1.10.jpg','diff');
+  const skipped=await ctx.nxBatchChoose([a,b]);
+  assert.equal(skipped.get(a).state,'same');
+  assert.equal(skipped.has(b),false);
+  const broken=await ctx.nxBatchChoose([a,b,c]);
+  assert.equal(broken.size,3);
+  assert.ok([...broken.values()].every(x=>x.state==='conflict'));
+  const dates=await ctx.nxBatchChoose([{...a,date:'2026-02-02'},{...b,date:'2026-01-20'}]);
+  assert.ok([...dates.values()].every(x=>x.state==='conflict'));
+  const bundled=await ctx.nxBatchChoose([a,{...c,kind:'pack'}]);
+  assert.equal(bundled.size,2);
+});
+
+test('ready, staged and unverified jobs never produce a success label',()=>{
+  const {ctx}=fixture();
+  for(const status of ['ready','draft','frozen','published'])assert.throws(()=>ctx.nxBatchReport({status}));
+  assert.equal(ctx.nxBatchReport({status:'unchanged'}).state,'same');
+  assert.equal(ctx.nxBatchReport({status:'conflict',items:[{diff:'conflict',kind:'video',conflict_reasons:['older_version']}]}).state,'conflict');
+});
+
+test('slow login uses the current toolbar and only retries the read-only session check',async()=>{
+  const {ctx}=fixture();
+  let calls=0,button;
+  const placeholder={isConnected:false};
+  const current={isConnected:true,replaceWith:el=>{button=el}};
+  ctx.location={pathname:'/gtm/live/'};
+  ctx.document={querySelector:name=>name.endsWith('.os-account')?(calls?current:placeholder):null,
+    createElement:()=>({dataset:{},addEventListener(){}})};
+  ctx.AbortSignal=AbortSignal;
+  ctx.fetch=async url=>{
+    assert.equal(url,'/api/nx/review-session');
+    if(!calls++)throw Error('temporary timeout');
+    return {ok:true,json:async()=>({enabled:true,authenticated:false})};
+  };
+  vm.runInContext('materialsFrame={isConnected:true,hidden:false}',ctx);
+  await ctx.nxReviewAccount();
+  assert.equal(calls,2);
+  assert.equal(button.textContent,'飞书管理员登录');
+  assert.equal(button.dataset.signedIn,'false');
+});

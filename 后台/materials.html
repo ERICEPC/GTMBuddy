@@ -892,6 +892,7 @@ function showCatalog(){
  renderTable(true);window.scrollTo(0,catalogState.offset||0)
 }
 function renderTable(restore=false){
+ if(embeddedInGtm&&nxCapabilities?.auto_update)nxOwnerActions();
  const cs=catalogState;
  const local=cs.scope==='local';
  const groups=[['all','全部',official.length],['incomplete','待补齐',official.filter(r=>!complete(r)).length],['complete','已齐全',official.filter(complete).length]];
@@ -1020,6 +1021,8 @@ function nxCall(op,params={}){
 }
 function nxEntry(caseId){
  const attr=`type="button" data-nx-case="${esc(caseId)}"`;
+ if(nxCanOpen(caseId)&&nxCapabilities.auto_update&&nxCapabilities.auto_update_cases?.includes(caseId))
+  return `<button class="edit nx-real" ${attr} data-nx="choose" aria-label="上传更新 · 官网 ${esc(caseId)} 号">${ic('edit')}上传更新</button>`;
  if(nxCanOpen(caseId))
   return `<button class="edit nx-real" ${attr} data-nx="open">${esc(caseId)} ${nxCapabilities.publication==='catalog'?'更新材料':['test','local'].includes(nxCapabilities.environment)?'隔离验收':'正式验收'}</button>`;
  if(nxCapabilities?.case_ids.length&&!nxCapabilities.case_ids.includes(caseId))return '';
@@ -1058,6 +1061,13 @@ async function nxLoadHistory(index){
   })));
   if(versionModal.open&&!nxWork.open&&versionRow?.id===caseId&&$('version-tab-'+index)?.ariaSelected==='true')selectVersion(index,false);
  }catch{nxArchive.delete(key)}
+}
+function nxOwnerActions(){
+ const tools=app.querySelector('.cat-actions');
+ const note=app.querySelector('.cat-note');
+ if(!tools||!note)return;
+ tools.innerHTML=`<button type="button" class="primary" data-nx="choose">${ic('plus')}批量上传</button>`;
+ note.textContent='上行为官网生效日，下行为素材版号。点击素材可查历史，上传通过核验后自动更新对应位置。';
 }
 async function nxCheck(button){
  if(nxChecking)return;
@@ -1103,6 +1113,7 @@ async function nxCheck(button){
     }
    }
   }
+  if(nxCapabilities.auto_update)nxOwnerActions();
   nxDraftShelf();
   for(const element of document.querySelectorAll('[data-nx-case]'))element.outerHTML=nxEntry(element.dataset.nxCase);
   if(versionModal.open&&versionRow){
@@ -1564,6 +1575,13 @@ document.addEventListener('click',event=>{
   if(box){box.open=true;box.scrollIntoView({block:'center'});$('nx-draft-title')?.focus()}
  }else if(action==='claim')nxClaim(button);
  else if(action==='draftOpen')nxOpen(button.dataset.id,button);
+ else if(action==='choose'&&nxCapabilities?.auto_update){
+  const id=button.dataset.nxCase||'';
+  if(!id||nxCanOpen(id)){
+   if(versionModal.open)versionModal.close();
+   nxCall('chooseUpload',{caseId:id}).catch(error=>warn(error.message));
+  }
+ }
  else if(action==='open')nxOpen(button.dataset.nxCase,button);
  else if(action==='close')nxWork.close();
  else nxAction(action,button);
@@ -1608,7 +1626,7 @@ nxWork.addEventListener('close',()=>{
 window.addEventListener('message',event=>{
  if(embeddedInGtm&&event.source===window.parent&&event.origin===location.origin&&event.data==='gtm:close-local-video')nxClearLocal();
  if(embeddedInGtm&&event.source===window.parent&&event.origin===location.origin&&event.data==='gtm:refresh-materials'){
-  const check=app.querySelector('[data-nx="check"][data-nx-case="01"]');
+  const check=app.querySelector('[data-nx="check"][data-nx-case="01"], [data-nx="choose"][data-nx-case]');
   if(check&&!nxChecking&&!nxWork.open)nxCheck(check);
  }
  if(embeddedInGtm&&event.source===window.parent&&event.data==='gtm:open-materials-catalog'&&location.hash!=='#/materials'){
