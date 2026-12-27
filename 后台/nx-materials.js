@@ -19,6 +19,8 @@ function nxSetAccess(value) {
   const cases = Object.hasOwn(value,'case_ids') ? value.case_ids : ['01']
   if (!Array.isArray(cases) || !cases.every(nxCaseId)) return null
   return {
+    stage:['pilot','catalog'].includes(value.publication)?value.publication:null,
+    pilotTask:value.pilot_task,
     split:value.split_packages===true,
     vacant:new Set(Array.isArray(value.draft_ids)?value.draft_ids.filter(nxCaseId):[]),
     cases:new Set(cases), upload:value.upload === true, review:value.review === true,
@@ -67,13 +69,16 @@ async function nxTaskAction(op, data, post) {
       nxPreviewId.test(data.preview_id) && data.preview_id===task.preview_id) return post(path,{preview_id:data.preview_id})
   if (task.needs_recheck===true) return null
   if (op==='inspect' && nxAccess.review && task.status==='unchanged') return post(path)
+  if (op==='freeze' && nxAccess.review && nxAccess.stage==='pilot' && task.task_id===nxAccess.pilotTask &&
+      task.status==='unchanged' && task.inspection===true && nxPreviewId.test(data.preview_id) &&
+      task.preview_id===data.preview_id) return post(path,{preview_id:task.preview_id})
   if (op==='freeze' && nxAccess.review && task.status==='draft' &&
       Array.isArray(task.items) && task.items.some(item=>item.diff==='changed')) return post(path)
   if (op==='reject' && nxAccess.confirm && task.status==='frozen' &&
       typeof data.reason==='string' && data.reason.trim() && data.reason.trim().length<=256) {
     return post(path,{reason:data.reason.trim()})
   }
-  if (task.draft_case) return null
+  if (task.draft_case && nxAccess.stage!=='catalog') return null
   const decision=nxDecision(data)
   if (!decision || decision.preview_id!==task.preview_id || decision.digest!==task.digest) return null
   if (op==='publish' && nxAccess.publish && task.status==='confirmed') return post(path,decision)
@@ -91,7 +96,9 @@ async function nxMaterialsRequest(op, data) {
   if (op === 'history' && nxCaseId(data.caseId) && nxKinds.includes(data.kind)) return get('history?case_id='+data.caseId+'&kind='+data.kind)
   if (op==='claim' && nxAccess?.upload && nxAccess.review && nxAccess.vacant.has(data.caseId)) {
     const body={case_id:data.caseId}
-    for(const [key,max] of Object.entries({title:100,industry:64,scene:80,summary:256})){
+    const domain=nxAccess.stage==='catalog'&&data.placement==='domain'
+    if(domain)body.placement='domain'
+    for(const [key,max] of Object.entries(domain?{title:100,domain:64,summary:256}:{title:100,industry:64,scene:80,summary:256})){
       const value=data[key]
       if(typeof value!=='string'||(key!=='summary'&&!value.trim())||value.length>max)return null
       body[key]=value.trim()
@@ -255,7 +262,7 @@ async function nxDispatch(data,progress) {
     if(ownerPack && (params.caseId!=='01'||params.kind!=='pack'||!nxOwnerCanStagePack()))return {status:403}
     const parts=ownerPack && request.body.size>=8*1024*1024
     const result = parts ? await nxPackTransfer(request,progress) :
-      await nxFetch(request,reserved || ['inspect','publish'].includes(data.op) ? 590000 : 20000)
+      await nxFetch(request,reserved || ['inspect','freeze','confirm','publish'].includes(data.op) ? 590000 : 20000)
     if(result.status===401) {
       nxAccess=null
       const action=document.querySelector('#top .nx-owner-action')
@@ -290,7 +297,7 @@ function nxOwnerCanStagePack() {
   return (!params.has('site') || params.get('site')==='main') &&
     location.pathname==='/gtm/live/' && materialsFrame?.isConnected && !materialsFrame.hidden &&
     document.querySelector('#top .nx-owner-action')?.dataset.signedIn==='true' &&
-    nxAccess?.cases.has('01') && nxAccess.upload && nxAccess.review && !nxAccess.confirm && !nxAccess.publish
+    nxAccess?.cases.has('01') && nxAccess.upload && nxAccess.review && (nxAccess.stage || (!nxAccess.confirm && !nxAccess.publish))
 }
 
 function nxSyncPackEntry() {
@@ -540,7 +547,7 @@ async function nxReviewAccount() {
     action.className='btn os-materials-shortcut nx-owner-action'
     action.dataset.signedIn=String(signedIn)
     action.textContent=signedIn?'材料管理员 · 退出':'飞书管理员登录'
-    action.title=signedIn?'退出材料管理员登录':'仅限已登记管理员，登录后可核验和预览 01 号素材'
+    action.title=signedIn?'退出材料管理员登录':'仅限已登记管理员，操作范围由服务端授权'
     action.addEventListener('click',async()=>{
       if(action.dataset.signedIn!=='true')return location.assign('/api/nx/auth/review')
       if(nxUploadActive) {action.textContent='请等待上传完成'; return}
