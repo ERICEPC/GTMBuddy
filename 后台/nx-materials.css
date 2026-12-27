@@ -80,3 +80,18 @@ dialog.nx-owner-upload::backdrop { background: #142c535c; }
   #top:has(.nx-owner-pack) .os-crumb { display: none; }
   .os-tools .nx-owner-pack { min-height: 32px; font-size: 12px; padding: 4px 7px; }
 }
+
+dialog.nx-owner-upload.with-video { width:min(680px,calc(100vw - 26px)); }
+.nx-owner-upload [data-local] { margin:12px 0; border:1px solid #dce7f5; border-radius:12px; background:#f7faff; overflow:hidden; }
+.nx-owner-upload [data-local] header { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; padding:9px 12px; gap:4px; color:#4d6683; font-size:12px; }
+.nx-owner-upload [data-stop-local] { padding:4px 7px; border:0; background:transparent; color:#2254be; font:inherit; cursor:pointer; }
+.nx-owner-upload [data-stop-local]:focus-visible { outline:2px solid #255de2; }
+.nx-owner-upload [data-local] strong { color:#1651bf; font-size:14px; }
+.nx-owner-upload [data-local] video { display:block; width:100%; max-height:42dvh; aspect-ratio:16/9; background:#0b1a30; object-fit:contain; }
+.nx-owner-upload [data-local] small { display:block; padding:9px 12px; font-size:12px; color:#516887; line-height:1.55; }
+.nx-owner-upload [data-local][hidden], .nx-owner-upload [data-local] [hidden] { display:none; }
+@media (max-height:760px) {
+  dialog.nx-owner-upload.with-video { padding:16px; }
+  .nx-owner-upload.with-video p { margin:6px 0; font-size:13px; }
+  .nx-owner-upload.with-video input[type=file] { padding:6px; margin:4px 0; }
+}

@@ -161,8 +161,7 @@ window.addEventListener('message', async event => {
 // The sandboxed catalogue keeps its existing request and response contract.
 async function nxPackTransfer(request, progress) {
   const file=request.body
-  const hash=async blob=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',await blob.arrayBuffer())),
-    byte=>byte.toString(16).padStart(2,'0')).join('')
+  const hash=nxFileHash
   const MiB=1024*1024
   progress('正在核对整包和已接收的分片…')
   const sha=await hash(file)
@@ -236,6 +235,15 @@ async function nxDispatch(data,progress) {
   const params = data.params || {}
   let reserved = false
   try {
+    // The sandbox already owns this input. Return only verified offsets into
+    // that same File. This operation never goes through nxFetch or staging.
+    if (data.op==='locateVideo') {
+      const {file,caseId}=params
+      if (caseId!=='01' || !nxOwnerCanStagePack()) return {status:403}
+      if (!(file instanceof File) || !nxExtensions.pack.test(file.name)) return {status:400}
+      const {at,size,version}=await nxLocalPackVideo(file)
+      return {status:200,body:{at,size,version}}
+    }
     if (data.op==='catalog') nxAccess=null
     const request = await nxMaterialsRequest(data.op,params)
     if (!request) return { status:400 }
@@ -288,16 +296,142 @@ function nxOwnerCanStagePack() {
 function nxSyncPackEntry() {
   const account=document.querySelector('#top .nx-owner-action')
   const button=document.querySelector('#top .nx-owner-pack')
-  if(!nxOwnerCanStagePack()) { button?.remove(); return }
+  if(!nxOwnerCanStagePack()) {
+    button?.remove()
+    const dialog=document.querySelector('dialog.nx-owner-upload')
+    if(dialog?.open&&!nxUploadActive) dialog.close()
+    return
+  }
   if(button) return
   const open=document.createElement('button')
   open.type='button'
   open.className='btn os-materials-shortcut nx-owner-pack'
   open.textContent='01 整包'
-  open.title='暂存医院 AI 一体化的规范 ZIP'
+  open.title='本机极速预览或暂存医院 AI 一体化的规范 ZIP'
   open.setAttribute('aria-haspopup','dialog')
   open.addEventListener('click',nxOpenPack)
   account.before(open)
+}
+
+// Only read the five stored members supported by the intake API. Nothing in
+// the archive is executed and the outer page never passes files to the iframe.
+async function nxLocalPackVideo(file) {
+  const ensure=value=>{ if(!value) throw Error('01 pack mismatch') }
+  const read=async(start,length)=>{
+    ensure(start>=0 && length>=0 && start+length<=file.size)
+    const view=new DataView(await file.slice(start,start+length).arrayBuffer())
+    ensure(view.byteLength===length)
+    return view
+  }
+  const u16=(v,i)=>v.getUint16(i,true)
+  const u32=(v,i)=>v.getUint32(i,true)
+  const name=(v,start,length)=>new TextDecoder('utf-8',{fatal:true}).decode(new Uint8Array(v.buffer,start,length))
+  ensure(file.size>=22 && file.size<=220*1024*1024)
+  const end=await read(file.size-22,22)
+  const offset=u32(end,16),length=u32(end,12)
+  ensure(u32(end,0)===0x06054b50 && !u32(end,4) && u16(end,8)===5 && u16(end,10)===5 &&
+    !u16(end,20) && length<=256*1024 && offset+length===file.size-22)
+  const index=await read(offset,length), entries=new Map()
+  let pos=0
+  for(let n=0;n<5;n++) {
+    ensure(pos+46<=length && u32(index,pos)===0x02014b50)
+    const flags=u16(index,pos+8), size=u32(index,pos+24), chars=u16(index,pos+28), start=u32(index,pos+42)
+    const next=pos+46+chars+u16(index,pos+30)+u16(index,pos+32)
+    ensure([0,8].includes(u32(index,pos+38)>>>28) && !(flags & ~0x806) && !u16(index,pos+10) && !u16(index,pos+34) && size>0 &&
+      size===u32(index,pos+20) && chars<=240 && next<=length && start+30+chars<=offset)
+    const key=name(index,pos+46,chars)
+    ensure(/^(?!\.)[\p{L}\p{N} _().-]+$/u.test(key) && !entries.has(key))
+    const local=await read(start,30+chars)
+    const at=start+30+chars+u16(local,28)
+    ensure(u32(local,0)===0x04034b50 && u16(local,6)===flags && !u16(local,8) &&
+      u16(local,26)===chars && name(local,30,chars)===key && u32(local,14)===u32(index,pos+16) &&
+      u32(local,18)===size && u32(local,22)===size && at+size<=offset)
+    for(const item of entries.values()) ensure(at+size<=item.start || start>=item.at+item.size)
+    entries.set(key,{start,at,size})
+    pos=next
+  }
+  const meta=entries.get('manifest.json')
+  ensure(pos===length && meta && meta.size<=32768)
+  const json=JSON.parse(name(await read(meta.at,meta.size),0,meta.size))
+  ensure(json.schema==='nx.material/1' && json.caseId==='01' && Array.isArray(json.files) &&
+    json.files.length===4 && new Set(json.files.map(r=>r.kind)).size===4 && new Set(json.files.map(r=>r.file)).size===4)
+  for(const r of json.files) {
+    ensure(['onepage','pdf','video','demo'].includes(r.kind) && nxExtensions[r.kind].test(r.file) &&
+      typeof r.version==='string' && r.version.length<=64 && nxVersion.test(r.version) &&
+      /^[a-f0-9]{64}$/.test(r.sha256) && r.size>0 && entries.get(r.file)?.size===r.size)
+  }
+  const row=json.files.find(r=>r.kind==='video')
+  const {at,size}=entries.get(row.file)
+  const blob=file.slice(at,at+size,'video/mp4')
+  ensure(size>12 && name(await read(at,8),4,4)==='ftyp' && crypto.subtle)
+  const stem=row.file.replace(/\.mp4$/i,'')
+  const versions=[...stem.matchAll(/(?:^|[^a-z0-9])(v\d+(?:\.\d+){0,7}(?:[-.](?:rc|beta)\d+)?)(?=$|[^a-z0-9.])/gi)]
+  ensure(versions.every(match=>match[1]===row.version))
+  ensure(await nxFileHash(blob)===row.sha256)
+  return {blob,at,size,version:row.version}
+}
+
+async function nxFileHash(blob) {
+  return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',await blob.arrayBuffer())),
+    byte=>byte.toString(16).padStart(2,'0')).join('')
+}
+
+function nxLocalViewer(panel) {
+  const block=panel.querySelector('[data-local]')
+  const movie=block.querySelector('video')
+  const badge=block.querySelector('strong')
+  const message=block.querySelector('span')
+  let epoch=0,object
+  function reset() {
+    epoch++
+    movie.onerror=movie.onloadedmetadata=null
+    if(object) {
+      movie.pause()
+      movie.removeAttribute('src')
+      movie.load()
+      URL.revokeObjectURL(object)
+      object=null
+    }
+    movie.hidden=block.hidden=true
+    panel.classList.remove('with-video')
+  }
+  function unavailable() {
+    reset()
+    block.hidden=false
+    badge.textContent='未能本机预览'
+    message.textContent='请检查整包清单和视频原件。仍可提交服务器核验。'
+  }
+  async function show(file) {
+    const id=epoch
+    const active=()=>epoch===id && panel.open && nxOwnerCanStagePack()
+    block.hidden=false
+    badge.textContent='本机原片'
+    message.textContent='正在核对视频与包内清单…'
+    try {
+      const {blob,version}=await nxLocalPackVideo(file)
+      if(!active()) return
+      object=URL.createObjectURL(blob)
+      badge.textContent='本机原片 · '+version
+      message.textContent='视频摘要与清单一致 · 初始静音'
+      movie.muted=true
+      movie.onerror=()=>{ if(active()) unavailable() }
+      movie.onloadedmetadata=()=>{
+        if(!active()) return
+        const t=Math.round(movie.duration)
+        message.textContent=movie.videoHeight+'p · '+Math.floor(t/60)+' 分 '+String(t%60).padStart(2,'0')+' 秒 · 摘要与清单一致'
+      }
+      panel.classList.add('with-video')
+      movie.hidden=false
+      movie.src=object
+      movie.play().catch(()=>{if(active()) message.textContent='摘要与清单一致，请点击播放。'})
+    } catch { if(active()) unavailable() }
+  }
+  window.addEventListener('pagehide',reset)
+  panel.addEventListener('close',()=>{
+    window.removeEventListener('pagehide',reset)
+    reset()
+  },{once:true})
+  return {show,reset}
 }
 
 function nxOpenPack() {
@@ -306,12 +440,19 @@ function nxOpenPack() {
   panel.className='nx-owner-upload'
   panel.setAttribute('aria-labelledby','nx-owner-pack-title')
   panel.innerHTML=`<h2 id="nx-owner-pack-title">01 · 医院 AI 一体化</h2>
-    <p>选择含清单与四类原件的规范 ZIP，最大 220 MiB。暂存后单独提交核验，官网现版保持不变。</p>
+    <p>选择含四类素材和清单的 ZIP，最大 220 MiB。选件后自动开启本机极速预览，点击暂存才会上传。</p>
     <label>01 号规范整包原件<input type="file" accept=".zip"></label>
+    <section data-local hidden aria-label="本机原片预览">
+      <header aria-live="polite"><strong></strong><span></span><button type="button" data-stop-local>关闭试看</button></header>
+      <video hidden muted playsinline controls preload="metadata" aria-label="01 号本机视频原片"></video>
+      <small>本机试看不代表核验通过。暂存后，请在「01 正式验收」核对服务器预发布。</small>
+    </section>
     <progress aria-label="01 号整包接收进度" hidden max="1"></progress>
     <p role="status" aria-live="polite">选择文件后，核对名称和大小。</p>
     <div><button type="button" class="btn" data-cancel>取消</button>
     <button type="button" class="btn" data-stage disabled>暂存至 01 号</button></div>`
+  const local=nxLocalViewer(panel)
+  panel.querySelector('[data-stop-local]').addEventListener('click',local.reset)
   const fileInput=panel.querySelector('input')
   const stage=panel.querySelector('[data-stage]')
   const cancel=panel.querySelector('[data-cancel]')
@@ -326,6 +467,7 @@ function nxOpenPack() {
   panel.addEventListener('cancel',event=>{if(busy)event.preventDefault()})
   panel.addEventListener('close',()=>panel.remove(),{once:true})
   fileInput.addEventListener('change',()=>{
+    local.reset()
     bar.hidden=true
     const file=fileInput.files[0]
     stage.disabled=true
@@ -333,6 +475,7 @@ function nxOpenPack() {
     if(!nxExtensions.pack.test(file.name)||!file.size||file.size>220*1024*1024)
       return note('请选择不超过 220 MiB 的非空 ZIP。',true)
     stage.disabled=false
+    local.show(file)
     note(file.name+' · '+(file.size/1048576).toFixed(2)+' MiB · 尚未上传')
   })
   stage.addEventListener('click',async()=>{
@@ -358,6 +501,7 @@ function nxOpenPack() {
       return
     }
     if(code===401||code===403) {
+      local.reset()
       cancel.textContent='关闭'
       note('未获授权，请关闭窗口并重新登录或检查权限。',true)
     } else {
@@ -432,7 +576,10 @@ function showMaterialsPanel(main,content,active){
     main.append(materialsFrame)
   }
   // Keep this page mounted so existing drafts survive navigation within the dashboard.
-  if(materialsFrame)materialsFrame.hidden=!active
+  if(materialsFrame) {
+    materialsFrame.hidden=!active
+    if(!active)materialsFrame.contentWindow?.postMessage('gtm:close-local-video','*')
+  }
   nxSyncPackEntry()
   if(active)nxReviewAccount()
   return active
