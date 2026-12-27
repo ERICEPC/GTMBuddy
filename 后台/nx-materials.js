@@ -260,6 +260,29 @@ async function nxPackTransfer(request, progress, params) {
 }
 
 // Owner and iframe requests share validation, concurrency, and receipt checks.
+// The iframe and the batch dialog refresh the same catalogue at the
+// same time. Share only an in-flight GET. Never cache an authorization
+// decision, a failed response, or a write for the next request.
+let nxReadingCatalog=null
+function nxReadCatalog(){
+  if(!nxReadingCatalog){
+    const read=async()=>{
+      for(let attempt=0;attempt<2;attempt++){
+        try {
+          const response=await nxFetch({path:'catalog',method:'GET'},19000)
+          if(!attempt&&[408,429,500,502,503,504].includes(response.status)){
+            await new Promise(resolve=>setTimeout(resolve,650))
+            continue
+          }
+          return response
+        } catch(error) { if(attempt)throw error }
+      }
+    }
+    nxReadingCatalog=read().finally(()=>{nxReadingCatalog=null})
+  }
+  return nxReadingCatalog
+}
+
 async function nxDispatch(data,progress) {
   const params = data.params || {}
   let reserved = false
@@ -273,7 +296,6 @@ async function nxDispatch(data,progress) {
       const {at,size,version}=await nxLocalPackVideo(file)
       return {status:200,body:{at,size,version}}
     }
-    if (data.op==='catalog') nxAccess=null
     const request = await nxMaterialsRequest(data.op,params)
     if (!request) return { status:400 }
     if (data.op === 'upload') {
@@ -285,8 +307,9 @@ async function nxDispatch(data,progress) {
     if(ownerPack && (!nxOwnerCanStagePack(params.caseId) ||
         (!batch && (params.automatic || params.caseId!=='01'||params.kind!=='pack'))))return {status:403}
     const parts=ownerPack && (batch || request.body.size>=8*1024*1024)
-    const result = parts ? await nxPackTransfer(request,progress,params) :
+    const result = data.op==='catalog' ? await nxReadCatalog() : parts ? await nxPackTransfer(request,progress,params) :
       await nxFetch(request,reserved || ['inspect','freeze','confirm','publish'].includes(data.op) ? 590000 : 20000)
+    if(result.status===403&&data.op==='catalog')nxAccess=null
     if(result.status===401) {
       nxAccess=null
       const action=document.querySelector('#top .nx-owner-action')
@@ -752,7 +775,8 @@ function nxBatchError(result) {
 }
 
 async function nxBatchGet(path,body) {
-  const result=await nxFetch(body?{path,method:'POST',type:'application/json',body:JSON.stringify(body)}:{path},45000)
+  const result=path==='catalog'&&!body?await nxDispatch({op:'catalog'}):
+    await nxFetch(body?{path,method:'POST',type:'application/json',body:JSON.stringify(body)}:{path},45000)
   if(result.status!==200||!result.body)throw nxBatchError(result)
   return result.body
 }
