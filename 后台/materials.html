@@ -1066,7 +1066,9 @@ function nxOwnerActions(){
  const tools=app.querySelector('.cat-actions');
  const note=app.querySelector('.cat-note');
  if(!tools||!note)return;
- tools.innerHTML=`<button type="button" class="primary" data-nx="choose">${ic('plus')}批量上传</button>`;
+ const canCreate=nxCapabilities?.draft_ids?.length&&nxCapabilities.upload&&nxCapabilities.review;
+ tools.innerHTML=(canCreate?'<button type="button" data-nx="new">新建案例</button>':'')+
+  `<button type="button" class="primary" data-nx="choose">${ic('plus')}批量上传</button>`;
  note.textContent='上行为官网生效日，下行为素材版号。点击素材可查历史，上传通过核验后自动更新对应位置。';
 }
 async function nxCheck(button){
@@ -1113,7 +1115,6 @@ async function nxCheck(button){
     }
    }
   }
-  if(nxCapabilities.auto_update)nxOwnerActions();
   nxDraftShelf();
   for(const element of document.querySelectorAll('[data-nx-case]'))element.outerHTML=nxEntry(element.dataset.nxCase);
   if(versionModal.open&&versionRow){
@@ -1128,7 +1129,10 @@ async function nxCheck(button){
   }
   if(target)target.textContent='当前只读 · 重新检查';
  }catch(error){
-  button.textContent='重试权限检查';button.title=error.message;
+  // A failed refresh must turn the existing row action into a real retry.
+  button.dataset.nx='check';
+  button.removeAttribute('aria-label');
+  button.textContent='重新读取清单';button.title=error.message;
   if(versionModal.open){
    if(button.nextElementSibling?.matches('.nx-note'))button.nextElementSibling.remove();
    button.insertAdjacentHTML('afterend',`<p class="nx-note error" role="status">${esc(error.message)}</p>`);
@@ -1143,7 +1147,8 @@ function nxDraftShelf(){
   const actions=app.querySelector('.cat-actions');
   const count=app.querySelector('.cat-head h1 + p');
   if(count?.firstChild?.nodeType===3)count.firstChild.textContent='共 '+official.length+' 个案例　';
-  if(actions)actions.innerHTML=cap.publication==='catalog'
+  if(cap.auto_update)nxOwnerActions();
+  else if(actions)actions.innerHTML=cap.publication==='catalog'
     ? '<button type="button" class="primary" data-nx="new">新建案例</button>'
     : '<span class="nx-note">仅开放 01 号同版发布</span>';
  }

@@ -95,3 +95,51 @@ test('slow login uses the current toolbar and only retries the read-only session
   assert.equal(button.textContent,'飞书管理员登录');
   assert.equal(button.dataset.signedIn,'false');
 });
+
+
+test('refresh after upload shares one read with the iframe and retries a transient failure',async()=>{
+  const {ctx,items,capabilities}=fixture();
+  let attempts=0;
+  ctx.AbortSignal=AbortSignal;
+  ctx.setTimeout=resolve=>resolve();
+  ctx.document={querySelector:()=>null};
+  ctx.location={pathname:'/gtm/live/',hash:'#nx-materials'};
+  ctx.fetch=async(path,opts)=>{
+    assert.equal(opts.method,'GET');
+    assert.match(path,/\/catalog$/);
+    attempts++;
+    await new Promise(resolve=>setImmediate(resolve));
+    return {status:attempts===1?503:200,json:async()=>({items,capabilities})};
+  };
+  const [list,panel]=await Promise.all([ctx.nxDispatch({op:'catalog'}),ctx.nxBatchGet('catalog')]);
+  assert.equal(list.status,200);
+  assert.equal(panel.items.length,items.length);
+  assert.equal(attempts,2);
+  assert.ok(vm.runInContext('nxAccess.automatic',ctx));
+  const next=await ctx.nxBatchGet('catalog');
+  assert.equal(attempts,3);
+  assert.equal(next.items.length,items.length);
+  ctx.fetch=async()=>{attempts++;return {status:401,json:async()=>({})}};
+  await assert.rejects(ctx.nxBatchGet('catalog'),/登录已失效/);
+  assert.equal(attempts,4);
+  assert.equal(vm.runInContext('nxAccess',ctx),null);
+});
+
+test('a failed background read cannot permanently remove the next upload',async()=>{
+  const {ctx,items,capabilities}=fixture();
+  ctx.AbortSignal=AbortSignal;
+  ctx.document={querySelector:()=>null};
+  ctx.location={pathname:'/gtm/live/',hash:'#nx-materials'};
+  ctx.fetch=async()=>({status:200,json:async()=>({items,capabilities})});
+  await ctx.nxBatchGet('catalog');
+  let attempts=0;
+  ctx.fetch=async()=>{attempts++;throw Error('network unavailable')};
+  const failed=await ctx.nxDispatch({op:'catalog'});
+  assert.equal(failed.status,503);
+  assert.equal(attempts,2);
+  assert.ok(vm.runInContext('nxAccess.automatic',ctx));
+  await assert.rejects(ctx.nxBatchGet('catalog'));
+  ctx.fetch=async()=>({status:403,json:async()=>({})});
+  assert.equal((await ctx.nxDispatch({op:'catalog'})).status,403);
+  assert.equal(vm.runInContext('nxAccess',ctx),null);
+});
