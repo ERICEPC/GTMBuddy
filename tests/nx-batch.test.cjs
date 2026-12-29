@@ -198,3 +198,26 @@ test('case verification never calls publish, and confirmation binds the returned
   assert.equal((await ctx.nxPublishCase(result.task)).state,'done')
   assert.deepEqual(writes,['verify-for-publish','confirm-publish'])
 })
+
+test('case manager uses server numbering, keeps offline cases restorable and never offers permanent deletion',async()=>{
+  const {ctx,capabilities}=fixture()
+  const revision='a'.repeat(64)
+  ctx.capabilities={...capabilities,case_ids:['02'],auto_update_cases:['02'],
+    case_management:[{case_id:'01',revision,status:'offline'}]}
+  vm.runInContext('nxAccess=nxSetAccess(capabilities)',ctx)
+  assert.equal(ctx.nxBatchTarget(),'02')
+  const fields={title:'门诊助手',industry:'医疗',scene:'分诊',summary:''}
+  const create=await ctx.nxMaterialsRequest('createCase',{...fields,caseId:'88'})
+  assert.equal(create.path,'drafts')
+  assert.deepEqual(JSON.parse(create.body),fields)
+  const data={caseId:'01',revision,action:'restore'}
+  const restore=await ctx.nxMaterialsRequest('changeCase',data)
+  assert.deepEqual(JSON.parse(restore.body),{case_id:'01',revision,action:'restore'})
+  assert.equal(restore.path,'cases')
+  for(const invalid of [{action:'delete'},{revision:'b'.repeat(64)},{caseId:'02'},{action:'withdraw',kind:'all'}]){
+    assert.equal(await ctx.nxMaterialsRequest('changeCase',{...data,...invalid}),null)
+  }
+  vm.runInContext('nxAccess=nxSetAccess({...capabilities,publish:false})',ctx)
+  assert.equal(await ctx.nxMaterialsRequest('changeCase',data),null)
+  assert.equal(await ctx.nxMaterialsRequest('createCase',fields),null)
+})
