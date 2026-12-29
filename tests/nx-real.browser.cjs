@@ -234,7 +234,7 @@ test('review owner uses a top-level login, refreshes 01 and exits without exposi
   const page=await browser.newPage()
   await page.route('**/*',r=>new URL(r.request().url()).origin===origin?r.continue():r.abort())
   await page.goto(origin+'/gtm/live/')
-  const login=page.getByRole('button',{name:'飞书管理员登录'})
+  const login=page.getByRole('button',{name:'材料管理登录'})
   await login.click()
   const frame=page.frameLocator('iframe')
   await frame.getByRole('button',{name:'01 正式验收',exact:true}).waitFor()
@@ -356,5 +356,64 @@ test('01 owner stages the ZIP outside the sandbox, then the normal dialog loads 
   cases=['01']
   await reload('another')
   assert.equal(await entry.count(),0)
+  assert.deepEqual(errors,[])
+})
+
+test('anyone can submit from the real toolbar or a row without Feishu, even with the reviewer offline', {timeout:30000},async t=>{
+  const {chromium}=require('playwright')
+  const items=kinds.map(kind=>({case_id:'02',name:'产学研 AI',kind,status:'current',source_version:null}))
+  const receipt=randomUUID(),files=[],errors=[]
+  const buffer=Buffer.from('test submission from the parent')
+  const sha=createHash('sha256').update(buffer).digest('hex')
+  const app=createServer(async(req,res)=>{
+    const url=new URL(req.url,'http://localhost')
+    if(url.pathname==='/gtm/live/')return send(res,200,`<!doctype html><header id="top"><div class="os-tools"><button class="os-account">运营</button></div></header>
+       <main><div></div></main><script src="nx-materials.js"></script>
+       <script>const main=document.querySelector('main');showMaterialsPanel(main,main.firstElementChild,true)</script>`,'text/html; charset=utf-8')
+    if(url.pathname==='/gtm/live/nx-materials.js')return send(res,200,js,'text/javascript; charset=utf-8')
+    if(url.pathname==='/gtm/live/materials.html'){
+      res.setHeader('Content-Security-Policy',`default-src 'none'; script-src 'sha256-${hash}'; style-src 'unsafe-inline'; frame-ancestors 'self'`)
+      return send(res,200,html,'text/html; charset=utf-8')
+    }
+    if(url.pathname==='/api/nx/review-session')return send(res,503,{})
+    if(url.pathname===prefix+'submissions')return send(res,200,{mode:'submit-only',items})
+    if(url.pathname!==prefix+'submissions/parts'){
+      if(url.pathname.startsWith('/api/'))errors.push(url.pathname)
+      return send(res,404,{})
+    }
+    const q=url.searchParams
+    const part=q.get('part')
+    files.push({key:req.headers['x-nx-submitter'],part})
+    const info={case_id:q.get('case_id'),kind:'pack-part',material:q.get('material'),file:q.get('file'),sha256:sha,size:buffer.length}
+    if(part===null)return send(res,200,{...info,part_bytes:2097152,received:[]})
+    const chunks=[]
+    for await(const c of req)chunks.push(c)
+    if(part==='finish')return send(res,200,{...info,kind:'onepage',version:q.get('version'),upload_id:receipt})
+    return send(res,200,{...info,part:0,part_sha256:sha,bytes:Buffer.concat(chunks).length})
+  })
+  app.listen(0,'127.0.0.1')
+  await once(app,'listening')
+  const origin='http://127.0.0.1:'+app.address().port
+  t.after(()=>new Promise(resolve=>{app.close(resolve);app.closeAllConnections()}))
+  const browser=await chromium.launch({channel:'chrome'})
+  t.after(()=>browser.close())
+  const page=await browser.newPage()
+  page.setDefaultTimeout(6500)
+  page.on('pageerror',e=>errors.push(e.message))
+  await page.route('**/*',r=>new URL(r.request().url()).origin===origin?r.continue():r.abort())
+  await page.goto(origin+'/gtm/live/#nx-materials?site=main')
+  const frame=page.frameLocator('iframe')
+  const dialog=page.locator('dialog.nx-batch')
+  await page.getByRole('button',{name:'提交材料',exact:true}).click()
+  await dialog.locator('[data-exit]').click()
+  await frame.getByRole('button',{name:'提交材料 · 官网 02 号'}).click()
+  await dialog.locator('input[type=file]').setInputFiles({name:'一页图_v2.1.png',mimeType:'image/png',buffer})
+  assert.equal(await dialog.locator('select[aria-label="官网案例"]').inputValue(),'02')
+  await dialog.locator('[data-go]').click()
+  await dialog.getByText(new RegExp(receipt)).waitFor()
+  assert.deepEqual(files.map(x=>x.part),[null,'0','finish'])
+  assert.equal(new Set(files.map(x=>x.key)).size,1)
+  assert.match(files[0].key,/^[0-9a-f-]{36}$/)
+  assert.equal(await dialog.getByText(/上传并更新官网/).count(),0)
   assert.deepEqual(errors,[])
 })
