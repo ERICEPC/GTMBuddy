@@ -221,3 +221,15 @@ test('case manager uses server numbering, keeps offline cases restorable and nev
   assert.equal(await ctx.nxMaterialsRequest('changeCase',data),null)
   assert.equal(await ctx.nxMaterialsRequest('createCase',fields),null)
 })
+
+test('submission receipts distinguish repeats, unchanged content, conflicts and older responses',()=>{
+  const {ctx}=fixture()
+  const upload_id=randomUUID()
+  const show=(verification,duplicate=false)=>ctx.nxSubmissionResult({upload_id,verification,duplicate})
+  assert.match(show('verified').text,/自动核验通过，待确认发布/)
+  assert.equal(show('verified',true).state,'duplicate')
+  assert.match(show('verified',true).text,new RegExp('重复提交.*'+upload_id))
+  assert.equal(show('conflict').state,'blocked')
+  assert.equal(show('unchanged').state,'same')
+  assert.doesNotMatch(show(undefined).text,/通过|已发布/)
+})

@@ -263,7 +263,7 @@ async function nxPackTransfer(request, progress, params, submitter) {
   }
   if(data?.kind!=='pack-part'||data.case_id!==caseId||(data.material||'pack')!==kind||data.file!==file.name||
      data.sha256!==sha||data.size!==file.size||data.part_bytes!==2*MiB||!Array.isArray(data.received))return invalid()
-  if(data.receipt)return verified(data.receipt)?{status:200,body:data.receipt}:invalid()
+  if(data.receipt)return verified(data.receipt)?{status:200,body:submitter?{...data.receipt,duplicate:true}:data.receipt}:invalid()
   const size=data.part_bytes, count=Math.ceil(file.size/size), saved=new Map()
   for(const item of data.received) {
     if(!Number.isInteger(item?.part)||item.part<0||item.part>=count||saved.has(item.part)||
@@ -296,7 +296,7 @@ async function nxPackTransfer(request, progress, params, submitter) {
   await Promise.all([run(),run()])
   if(failed)return failed
   if(bytes!==file.size||done!==count)return invalid()
-  progress('已收齐 '+count+' 片，正在核验文件摘要…',1)
+  progress(submitter?'已收齐，正在自动核验内容和版号…':'已收齐 '+count+' 片，正在核验文件摘要…',1)
   const result=await post('&part=finish',new TextEncoder().encode(sha))
   return result.status===200&&!verified(result.body)?invalid():result
 }
@@ -730,19 +730,37 @@ function nxNotifySubmission() {
       })
     }))
   },'*')
-  materialsFrame.addEventListener('load',notify,{once:true})
+  if(!materialsFrame.dataset.nxListener){
+    materialsFrame.dataset.nxListener='1'
+    materialsFrame.addEventListener('load',nxNotifySubmission)
+  }
   notify()
 }
 
+let nxReadingSubmissions
 async function nxLoadSubmissions() {
   if(location.pathname!=='/gtm/live/')return
-  try {
-    const result=await nxFetch({path:'submissions'})
-    if(result.status!==200)return
-    nxSubmissionCases=nxSubmissionIndex(result.body)
-    nxNotifySubmission()
-  }catch{ /* A disabled inbox must never change the owner's existing workflow. */ }
+  if(nxReadingSubmissions)return nxReadingSubmissions
+  nxReadingSubmissions=(async()=>{
+    try {
+      const result=await nxFetch({path:'submissions'})
+      if(result.status!==200)throw Error()
+      nxSubmissionCases=nxSubmissionIndex(result.body)
+      nxNotifySubmission()
+      return nxSubmissionCases
+    }catch{
+      // Keep an already open picker intact, but never mark stale data as live.
+      if(nxSubmissionAllowed() && !nxAccess?.automatic)
+        materialsFrame.contentWindow?.postMessage('gtm:submission-stale','*')
+      return null
+    }
+  })().finally(()=>{nxReadingSubmissions=null})
+  return nxReadingSubmissions
 }
+window.addEventListener('focus',()=>{
+  if(nxSubmissionAllowed()&&!nxAccess?.automatic&&!document.querySelector('dialog.nx-batch[open]'))
+    void nxLoadSubmissions()
+})
 
 function nxSubmissionIndex(body) {
   if(body?.mode!=='submit-only'||!Array.isArray(body.items))throw Error('收件暂未开放。')
@@ -759,6 +777,17 @@ function nxSubmissionIndex(body) {
   return cases
 }
 
+function nxSubmissionResult(receipt) {
+  const repeated=receipt.duplicate===true
+  const suffix=' · 收件编号 '+receipt.upload_id
+  const prefix=repeated?'重复提交，已沿用原收件编号。':''
+  const report=(state,text)=>({state,text:prefix+text+suffix})
+  if(receipt.verification==='unchanged')return report('same','内容与官网一致，无需更新')
+  if(receipt.verification==='conflict')return report('blocked','版本冲突，未发布。请核对版号、文件内容和日期')
+  const message=receipt.verification==='verified'?'自动核验通过，待确认发布':'已收件，暂无核验结果'
+  return report(repeated?'duplicate':'received',message)
+}
+
 async function nxSubmitFile(row,notify) {
   const {file,kind,caseId,version,date}=row
   if(!nxSubmissionAllowed(caseId))throw Error('收件暂未开放，请刷新后重试。')
@@ -770,7 +799,7 @@ async function nxSubmitFile(row,notify) {
   }
   const result=await nxPackTransfer({body:file},notify,{caseId,kind,version,date},submitter)
   if(result.status!==200)throw nxBatchError(result)
-  return {state:'received',text:'已收件，待管理员核验 · 收件编号 '+result.body.upload_id}
+  return nxSubmissionResult(result.body)
 }
 
 function showMaterialsPanel(main,content,active){
@@ -1075,7 +1104,7 @@ async function nxOpenBatch(preferred='',submitOnly=false) {
   if(submitOnly){
     publish.remove()
     get('#nx-batch-heading').textContent='提交材料'
-    get('footer p').textContent='无需登录。文件交到收件箱，管理员确认发布后才会更新官网。'
+    get('footer p').textContent='提交后自动核验。管理员确认发布后，官网才会更新。'
     inspect.textContent='管理员处理收件'
   }
   document.body.append(dialog)
@@ -1110,7 +1139,7 @@ async function nxOpenBatch(preferred='',submitOnly=false) {
     pause.hidden=!running
     go.textContent=running?'正在处理…':ready.length?verb+'（'+ready.length+'）':verb
     if(!running)summary.textContent=adding?'正在识别素材…':!rows.length?'尚未选择文件':
-      ['共 '+rows.length+' 件',readyCases&&'待发布 '+readyCases+' 个案例',count('received')&&'已收件 '+count('received'),count('done')&&'已更新 '+count('done'),count('same')&&'已跳过 '+count('same'),
+      ['共 '+rows.length+' 件',readyCases&&'待发布 '+readyCases+' 个案例',count('received')&&'已收件 '+count('received'),count('duplicate')&&'重复 '+count('duplicate'),count('blocked')&&'版本冲突 '+count('blocked'),count('done')&&'已更新 '+count('done'),count('same')&&'已跳过 '+count('same'),
         count('verify')&&'待复查 '+count('verify'),waiting&&'待补充 '+waiting,
         count('conflict')&&'冲突 '+count('conflict'),count('error')&&'失败 '+count('error'),
         count('pending')>waiting&&'待上传 '+(count('pending')-waiting)].filter(Boolean).join('　')
@@ -1132,7 +1161,7 @@ async function nxOpenBatch(preferred='',submitOnly=false) {
     if(!row.bar.hidden)row.bar.value=n
     row.controls.disabled=running||!editable(row)
     row.remove.disabled=running
-    if(row.state==='received')row.file=null
+    if(['received','duplicate','blocked'].includes(row.state))row.file=null
     if(row.state==='done'||row.state==='verify'||row.state==='same'){
       row.link.hidden=false
       row.file=null
@@ -1344,9 +1373,10 @@ async function nxOpenBatch(preferred='',submitOnly=false) {
     }finally{unlock()}
   }
   try {
-    cases=submitOnly?nxSubmissionCases:nxBatchIndex(await nxBatchGet('catalog'))
+    cases=submitOnly?await nxLoadSubmissions():nxBatchIndex(await nxBatchGet('catalog'))
+    if(!cases)throw Error('无法核对当前版本，请关闭后重试。')
     options(fallback,preferred)
-    get('[data-context]').textContent=(submitOnly?'待审核收件箱':'官网正式站')+' · '+cases.size+' 个案例可选，支持多选和追加'
+    get('[data-context]').textContent=(submitOnly?'自动核验':'官网正式站')+' · '+cases.size+' 个案例可选，支持多选和追加'
     refresh()
   }catch(e){get('[data-context]').textContent=e.message;summary.textContent='无法读取正式站，请稍后再试。'}
 }
