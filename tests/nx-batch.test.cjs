@@ -233,3 +233,16 @@ test('submission receipts distinguish repeats, unchanged content, conflicts and 
   assert.equal(show('unchanged').state,'same')
   assert.doesNotMatch(show(undefined).text,/通过|已发布/)
 })
+
+test('top level picker only stages an authorized draft and preserves the author version',()=>{
+  const {ctx,capabilities}=fixture();
+  ctx.capabilities={...capabilities,case_management:[{case_id:'02',status:'draft'},{case_id:'01',status:'offline'},{case_id:'03',status:'online'},{case_id:'99',status:'draft'}]};
+  vm.runInContext('nxAccess=nxSetAccess(capabilities)',ctx);
+  for(const kind of ['onepage','pdf','video','demo','pack'])assert.equal(ctx.nxCanPickDraft('02',kind),true);
+  for(const id of ['01','03','99','02/../01'])assert.equal(ctx.nxCanPickDraft(id,'pdf'),false);
+  assert.equal(ctx.nxCanPickDraft('02','constructor'),false);
+  assert.deepEqual([...ctx.nxDraftVersions('方案_v1.7.nxpdf.zip')],['v1.7']);
+  assert.deepEqual([...ctx.nxDraftVersions('方案_v1.7_v1.8.pdf')],['v1.7','v1.8']);
+  vm.runInContext('nxAccess=nxSetAccess({...capabilities,upload:false})',ctx);
+  assert.equal(ctx.nxCanPickDraft('02','video'),false);
+});
