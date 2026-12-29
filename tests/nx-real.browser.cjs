@@ -359,10 +359,11 @@ test('01 owner stages the ZIP outside the sandbox, then the normal dialog loads 
   assert.deepEqual(errors,[])
 })
 
-test('anyone can submit from the real toolbar or a row without Feishu, even with the reviewer offline', {timeout:30000},async t=>{
+test('anonymous submission stays in the list and rows, including during a reviewer outage', {timeout:30000},async t=>{
   const {chromium}=require('playwright')
   const items=kinds.map(kind=>({case_id:'02',name:'产学研 AI',kind,status:'current',source_version:null}))
   const receipt=randomUUID(),files=[],errors=[]
+  let reviewer='offline'
   const buffer=Buffer.from('test submission from the parent')
   let saved
   const sha=createHash('sha256').update(buffer).digest('hex')
@@ -376,7 +377,16 @@ test('anyone can submit from the real toolbar or a row without Feishu, even with
       res.setHeader('Content-Security-Policy',`default-src 'none'; script-src 'sha256-${hash}'; style-src 'unsafe-inline'; frame-ancestors 'self'`)
       return send(res,200,html,'text/html; charset=utf-8')
     }
-    if(url.pathname==='/api/nx/review-session')return send(res,503,{})
+    if(url.pathname==='/api/nx/review-session'){
+      if(reviewer==='offline')return send(res,503,{})
+      if(reviewer==='late'||reviewer==='owner')await new Promise(r=>setTimeout(r,100))
+      return send(res,200,{enabled:true,authenticated:reviewer==='owner'})
+    }
+    if(reviewer==='owner'&&req.method==='GET'&&url.pathname===prefix+'catalog'){
+      return send(res,200,{items:[],capabilities:{
+        environment:'production',case_ids:['02'],upload:false,review:false,confirm:false,publish:false
+      }})
+    }
     if(url.pathname===prefix+'submissions')return send(res,200,{mode:'submit-only',items})
     if(url.pathname!==prefix+'submissions/parts'){
       if(url.pathname.startsWith('/api/'))errors.push(url.pathname)
@@ -408,7 +418,14 @@ test('anyone can submit from the real toolbar or a row without Feishu, even with
   await page.goto(origin+'/gtm/live/#nx-materials?site=main')
   const frame=page.frameLocator('iframe')
   const dialog=page.locator('dialog.nx-batch')
-  await page.getByRole('button',{name:'提交材料',exact:true}).click()
+  const bulk=frame.getByRole('button',{name:'批量提交'})
+  const checkGuest=async()=>{
+    await bulk.waitFor()
+    assert.equal(await page.locator('#top button').count(),0)
+  }
+  await checkGuest()
+  await bulk.click()
+  await dialog.getByRole('button',{name:'管理员处理收件'}).waitFor()
   await dialog.locator('[data-exit]').click()
   await frame.getByRole('button',{name:'提交材料 · 官网 02 号'}).click()
   await dialog.locator('input[type=file]').setInputFiles({name:'一页图_v2.1.png',mimeType:'image/png',buffer})
@@ -435,5 +452,14 @@ test('anyone can submit from the real toolbar or a row without Feishu, even with
   await slot.filter({hasText:'v2.1'}).waitFor()
   assert.match(await slot.innerText(),/2026-12-29/)
   assert.match(await frame.locator('#snapshot').innerText(),/官网当前版本/)
+  for(reviewer of ['guest','late','owner']){
+    const result=page.waitForResponse(r=>r.url()===origin+'/api/nx/review-session')
+    await page.reload()
+    await (await result).finished()
+    if(reviewer==='owner'){
+      await page.getByRole('button',{name:'材料管理员 · 退出'}).waitFor()
+    }else await checkGuest()
+    assert.equal(await page.getByRole('button',{name:'提交材料',exact:true}).count(),0)
+  }
   assert.deepEqual(errors,[])
 })

@@ -665,6 +665,7 @@ async function nxReviewAccount() {
     if (info?.enabled!==true || typeof info.authenticated!=='boolean' || !account?.isConnected ||
         !materialsFrame?.isConnected || materialsFrame.hidden) return
     const signedIn=info.authenticated
+    if(!signedIn && nxSubmissionAllowed())return nxGuestSlot(account)
     const action=document.createElement('button')
     action.type='button'
     action.className='btn os-materials-shortcut nx-owner-action'
@@ -675,7 +676,6 @@ async function nxReviewAccount() {
     }else nxGuestAction(action)
     action.addEventListener('click',async()=>{
       if(action.dataset.signedIn!=='true'){
-        if(nxSubmissionAllowed())return nxOpenBatch('',true)
         return location.assign('/api/nx/auth/review')
       }
       if(nxUploadActive) {action.textContent='请等待上传完成'; return}
@@ -707,28 +707,25 @@ function nxSubmissionAllowed(id='') {
 }
 
 function nxGuestAction(action) {
-  action.textContent=nxSubmissionCases?'提交材料':'材料管理登录'
-  action.title=nxSubmissionCases?'提交后自动核验，确认发布后官网生效':'仅供管理员处理材料'
+  action.textContent='材料管理登录'
+  action.title='仅供管理员处理材料'
+}
+
+// Leave a non-interactive slot for a late administrator session response.
+// Public submissions start in the list or the case row.
+function nxGuestSlot(node) {
+  if(!node || node.classList.contains('nx-guest'))return
+  const slot=document.createElement('span')
+  slot.className='nx-guest'
+  slot.hidden=true
+  node.replaceWith(slot)
 }
 
 function nxNotifySubmission() {
   if(!nxSubmissionAllowed())return
   const action=document.querySelector('#top .nx-owner-action')
   if(action?.dataset.signedIn==='true')return
-  if(action)nxGuestAction(action)
-  else {
-    // Even if the administrator's SSO is offline, the public intake stays usable.
-    const placeholder=document.querySelector('#top .os-tools .os-account')
-    if(placeholder){
-      const open=document.createElement('button')
-      open.type='button'
-      open.className='btn os-materials-shortcut nx-owner-action nx-guest'
-      open.dataset.signedIn='false'
-      nxGuestAction(open)
-      open.addEventListener('click',()=>nxOpenBatch('',true))
-      placeholder.replaceWith(open)
-    }
-  }
+  nxGuestSlot(action||document.querySelector('#top .os-tools .os-account'))
   const notify=()=>materialsFrame?.contentWindow?.postMessage({
     type:'gtm:submission-cases',ids:[...nxSubmissionCases.keys()],
     cards:[...nxSubmissionCases.values()].map(({id,name,slots})=>({
