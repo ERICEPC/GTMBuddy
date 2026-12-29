@@ -365,6 +365,7 @@ test('anonymous submission stays in the list and rows, including during a review
   const receipt=randomUUID(),files=[],errors=[]
   let reviewer='offline'
   const buffer=Buffer.from('test submission from the parent')
+  let saved
   const sha=createHash('sha256').update(buffer).digest('hex')
   const app=createServer(async(req,res)=>{
     const url=new URL(req.url,'http://localhost')
@@ -395,10 +396,13 @@ test('anonymous submission stays in the list and rows, including during a review
     const part=q.get('part')
     files.push({key:req.headers['x-nx-submitter'],part})
     const info={case_id:q.get('case_id'),kind:'pack-part',material:q.get('material'),file:q.get('file'),sha256:sha,size:buffer.length}
-    if(part===null)return send(res,200,{...info,part_bytes:2097152,received:[]})
+    if(part===null)return send(res,200,{...info,part_bytes:2097152,received:[],receipt:saved})
     const chunks=[]
     for await(const c of req)chunks.push(c)
-    if(part==='finish')return send(res,200,{...info,kind:'onepage',version:q.get('version'),upload_id:receipt})
+    if(part==='finish'){
+      saved={...info,kind:'onepage',version:q.get('version'),upload_id:receipt,verification:'verified'}
+      return send(res,200,saved)
+    }
     return send(res,200,{...info,part:0,part_sha256:sha,bytes:Buffer.concat(chunks).length})
   })
   app.listen(0,'127.0.0.1')
@@ -432,6 +436,22 @@ test('anonymous submission stays in the list and rows, including during a review
   assert.equal(new Set(files.map(x=>x.key)).size,1)
   assert.match(files[0].key,/^[0-9a-f-]{36}$/)
   assert.equal(await dialog.getByText(/上传并更新官网/).count(),0)
+  await dialog.getByText(/自动核验通过/).waitFor()
+  await dialog.locator('[data-exit]').click()
+  await frame.getByRole('button',{name:'提交材料 · 官网 02 号'}).click()
+  await dialog.locator('[data-pick]:enabled').waitFor()
+  await dialog.locator('input[type=file]').setInputFiles({name:'一页图_v2.1.png',mimeType:'image/png',buffer})
+  await dialog.locator('[data-go]').click()
+  await dialog.getByText(new RegExp('重复提交.*'+receipt)).waitFor()
+  assert.deepEqual(files.map(x=>x.part),[null,'0','finish',null])
+  await dialog.locator('[data-exit]').click()
+  items[0].source_version='v2.1'
+  items[0].effective_at='2026-12-29T06:00:00Z'
+  await page.evaluate(()=>window.dispatchEvent(new Event('focus')))
+  const slot=frame.locator('[data-case-id="02"][data-version-kind="0"]')
+  await slot.filter({hasText:'v2.1'}).waitFor()
+  assert.match(await slot.innerText(),/2026-12-29/)
+  assert.match(await frame.locator('#snapshot').innerText(),/官网当前版本/)
   for(reviewer of ['guest','late','owner']){
     const result=page.waitForResponse(r=>r.url()===origin+'/api/nx/review-session')
     await page.reload()

@@ -198,3 +198,51 @@ test('case verification never calls publish, and confirmation binds the returned
   assert.equal((await ctx.nxPublishCase(result.task)).state,'done')
   assert.deepEqual(writes,['verify-for-publish','confirm-publish'])
 })
+
+test('case manager uses server numbering, keeps offline cases restorable and never offers permanent deletion',async()=>{
+  const {ctx,capabilities}=fixture()
+  const revision='a'.repeat(64)
+  ctx.capabilities={...capabilities,case_ids:['02'],auto_update_cases:['02'],
+    case_management:[{case_id:'01',revision,status:'offline'}]}
+  vm.runInContext('nxAccess=nxSetAccess(capabilities)',ctx)
+  assert.equal(ctx.nxBatchTarget(),'02')
+  const fields={title:'门诊助手',industry:'医疗',scene:'分诊',summary:''}
+  const create=await ctx.nxMaterialsRequest('createCase',{...fields,caseId:'88'})
+  assert.equal(create.path,'drafts')
+  assert.deepEqual(JSON.parse(create.body),fields)
+  const data={caseId:'01',revision,action:'restore'}
+  const restore=await ctx.nxMaterialsRequest('changeCase',data)
+  assert.deepEqual(JSON.parse(restore.body),{case_id:'01',revision,action:'restore'})
+  assert.equal(restore.path,'cases')
+  for(const invalid of [{action:'delete'},{revision:'b'.repeat(64)},{caseId:'02'},{action:'withdraw',kind:'all'}]){
+    assert.equal(await ctx.nxMaterialsRequest('changeCase',{...data,...invalid}),null)
+  }
+  vm.runInContext('nxAccess=nxSetAccess({...capabilities,publish:false})',ctx)
+  assert.equal(await ctx.nxMaterialsRequest('changeCase',data),null)
+  assert.equal(await ctx.nxMaterialsRequest('createCase',fields),null)
+})
+
+test('submission receipts distinguish repeats, unchanged content, conflicts and older responses',()=>{
+  const {ctx}=fixture()
+  const upload_id=randomUUID()
+  const show=(verification,duplicate=false)=>ctx.nxSubmissionResult({upload_id,verification,duplicate})
+  assert.match(show('verified').text,/自动核验通过，待确认发布/)
+  assert.equal(show('verified',true).state,'duplicate')
+  assert.match(show('verified',true).text,new RegExp('重复提交.*'+upload_id))
+  assert.equal(show('conflict').state,'blocked')
+  assert.equal(show('unchanged').state,'same')
+  assert.doesNotMatch(show(undefined).text,/通过|已发布/)
+})
+
+test('top level picker only stages an authorized draft and preserves the author version',()=>{
+  const {ctx,capabilities}=fixture();
+  ctx.capabilities={...capabilities,case_management:[{case_id:'02',status:'draft'},{case_id:'01',status:'offline'},{case_id:'03',status:'online'},{case_id:'99',status:'draft'}]};
+  vm.runInContext('nxAccess=nxSetAccess(capabilities)',ctx);
+  for(const kind of ['onepage','pdf','video','demo','pack'])assert.equal(ctx.nxCanPickDraft('02',kind),true);
+  for(const id of ['01','03','99','02/../01'])assert.equal(ctx.nxCanPickDraft(id,'pdf'),false);
+  assert.equal(ctx.nxCanPickDraft('02','constructor'),false);
+  assert.deepEqual([...ctx.nxDraftVersions('方案_v1.7.nxpdf.zip')],['v1.7']);
+  assert.deepEqual([...ctx.nxDraftVersions('方案_v1.7_v1.8.pdf')],['v1.7','v1.8']);
+  vm.runInContext('nxAccess=nxSetAccess({...capabilities,upload:false})',ctx);
+  assert.equal(ctx.nxCanPickDraft('02','video'),false);
+});

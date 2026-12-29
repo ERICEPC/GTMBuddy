@@ -20,6 +20,8 @@ function nxSetAccess(value) {
   const cases = Object.hasOwn(value,'case_ids') ? value.case_ids : ['01']
   if (!Array.isArray(cases) || !cases.every(nxCaseId)) return null
   return {
+    managed:new Map((Array.isArray(value.case_management)?value.case_management:[]).map(c=>[c.case_id,c])),
+    lifecycle:Array.isArray(value.case_management) && value.confirm_publish===true && value.publication==='catalog',
     confirmPublish:value.confirm_publish===true && value.confirm===true && value.publish===true,
     stage:['pilot','catalog'].includes(value.publication)?value.publication:null,
     pilotTask:value.pilot_task,
@@ -87,8 +89,9 @@ async function nxTaskAction(op, data, post) {
   if (task.draft_case && nxAccess.stage!=='catalog') return null
   const decision=nxDecision(data)
   if (!decision || decision.preview_id!==task.preview_id || decision.digest!==task.digest) return null
-  if (op==='confirmPublish' && nxAccess.confirmPublish && nxAccess.automatic &&
-      nxAccess.updateCases.has(data.caseId) && !task.draft_case && !task.same_release &&
+  if (op==='confirmPublish' && nxAccess.confirmPublish && (nxAccess.automatic || task.draft_case && nxAccess.lifecycle) &&
+      (task.draft_case ? nxAccess.lifecycle && nxAccess.managed.get(data.caseId)?.status==='draft'
+        : nxAccess.updateCases.has(data.caseId)) && !task.same_release &&
       ['frozen','confirmed','failed'].includes(task.status) && task.checks?.passed===true)
     return post('tasks/'+data.id+'/publish',nxPublishDecision(decision))
   if (op==='publish' && nxAccess.publish && task.status==='confirmed') return post(path,decision)
@@ -104,7 +107,27 @@ async function nxMaterialsRequest(op, data) {
   const post = (path, body = {}) => ({ path, method:'POST', body:JSON.stringify(body), type:'application/json' })
   if (op === 'catalog') return get(op)
   if (op === 'history' && nxCaseId(data.caseId) && nxKinds.includes(data.kind)) return get('history?case_id='+data.caseId+'&kind='+data.kind)
-  if (op==='claim' && nxAccess?.upload && nxAccess.review && nxAccess.vacant.has(data.caseId)) {
+  if ((op==='changeCase'||op==='createCase') && nxAccess?.lifecycle && nxAccess.upload && nxAccess.review && nxAccess.publish) {
+    const create=op==='createCase'
+    const card=nxAccess.managed.get(data.caseId)
+    if(!create && (!card || !nxCaseId(data.caseId) || !nxJobId.test(data.revision) ||
+      card.revision!==data.revision || !['edit','withdraw','restore_asset','offline','restore'].includes(data.action)))return null
+    const body=create?{}:{case_id:data.caseId,action:data.action,revision:data.revision}
+    if(create||data.action==='edit'){
+      const domain=data.placement==='domain'
+      if(domain)body.placement='domain'
+      for(const [key,max] of Object.entries(domain?{title:100,domain:64,summary:256}:{title:100,industry:64,scene:80,summary:256})){
+        const v=data[key]
+        if(typeof v!=='string'||(key!=='summary'&&!v.trim())||v.length>max)return null
+        body[key]=v.trim()
+      }
+    } else if(['withdraw','restore_asset'].includes(data.action)){
+      if(!nxKinds.includes(data.kind))return null
+      body.kind=data.kind
+    }
+    return post(create?'drafts':'cases',body)
+  }
+  if (op==='claim' && !nxAccess?.lifecycle && nxAccess?.upload && nxAccess.review && nxAccess.vacant.has(data.caseId)) {
     const body={case_id:data.caseId}
     const domain=nxAccess.stage==='catalog'&&data.placement==='domain'
     if(domain)body.placement='domain'
@@ -176,6 +199,12 @@ window.addEventListener('message', async event => {
       data?.type !== 'gtm:nx01' || event.ports.length !== 1) return
   const [port] = event.ports
   // The frame may open a chooser. It can never select, approve or publish a file.
+  if(data.op==='chooseDraft') {
+    try { port.postMessage(await nxDraftPicker(data.params)) }
+    catch { port.postMessage({status:503}) }
+    finally { port.close() }
+    return
+  }
   if(data.op==='chooseSubmission') {
     const id=data.params?.caseId
     const valid=nxSubmissionAllowed(id)
@@ -186,7 +215,7 @@ window.addEventListener('message', async event => {
   }
   if(data.op==='chooseUpload') {
     const id=data.params?.caseId
-    const valid=nxAccess?.automatic && (!id||nxCaseId(id)) && nxOwnerCanStagePack(id||'01')
+    const valid=nxAccess?.automatic && (!id||nxCaseId(id)) && nxOwnerCanStagePack(id||nxBatchTarget())
     if(valid)nxOpenBatch(id||'')
     port.postMessage({status:valid?200:403,body:{opened:!!valid}})
     port.close()
@@ -240,7 +269,7 @@ async function nxPackTransfer(request, progress, params, submitter) {
   }
   if(data?.kind!=='pack-part'||data.case_id!==caseId||(data.material||'pack')!==kind||data.file!==file.name||
      data.sha256!==sha||data.size!==file.size||data.part_bytes!==2*MiB||!Array.isArray(data.received))return invalid()
-  if(data.receipt)return verified(data.receipt)?{status:200,body:data.receipt}:invalid()
+  if(data.receipt)return verified(data.receipt)?{status:200,body:submitter?{...data.receipt,duplicate:true}:data.receipt}:invalid()
   const size=data.part_bytes, count=Math.ceil(file.size/size), saved=new Map()
   for(const item of data.received) {
     if(!Number.isInteger(item?.part)||item.part<0||item.part>=count||saved.has(item.part)||
@@ -273,7 +302,7 @@ async function nxPackTransfer(request, progress, params, submitter) {
   await Promise.all([run(),run()])
   if(failed)return failed
   if(bytes!==file.size||done!==count)return invalid()
-  progress('已收齐 '+count+' 片，正在核验文件摘要…',1)
+  progress(submitter?'已收齐，正在自动核验内容和版号…':'已收齐 '+count+' 片，正在核验文件摘要…',1)
   const result=await post('&part=finish',new TextEncoder().encode(sha))
   return result.status===200&&!verified(result.body)?invalid():result
 }
@@ -346,7 +375,7 @@ async function nxDispatch(data,progress) {
         result.body={items:result.body.items.filter(item=>nxSameCase(item,params.caseId))}
       }
       if(data.op==='separate'&&!nxSameCase(result.body,params.target))return {status:409}
-      if (['split','claim','task','inspect','freeze','recheck','confirm','reject','publish','confirmPublish','upload','submit','retry'].includes(data.op) &&
+      if (['changeCase','split','claim','task','inspect','freeze','recheck','confirm','reject','publish','confirmPublish','upload','submit','retry'].includes(data.op) &&
           !nxSameCase(result.body,params.caseId)) return {status:409}
     }
     return result
@@ -368,10 +397,14 @@ function nxOwnerCanStagePack(caseId='01') {
     nxAccess?.cases.has(caseId) && nxAccess.upload && nxAccess.review && (!!nxAccess.stage || (!nxAccess.confirm && !nxAccess.publish))
 }
 
+function nxBatchTarget() {
+  return nxAccess?.automatic ? nxAccess.updateCases.values().next().value : '01'
+}
+
 function nxSyncPackEntry() {
   const account=document.querySelector('#top .nx-owner-action')
   const button=document.querySelector('#top .nx-owner-pack')
-  if(!nxOwnerCanStagePack()) {
+  if(!nxOwnerCanStagePack(nxBatchTarget())) {
     button?.remove()
     const dialog=document.querySelector('dialog.nx-owner-upload')
     if(dialog?.open&&!nxUploadActive&&dialog.dataset.transferring!=='true')dialog.close()
@@ -694,21 +727,46 @@ function nxNotifySubmission() {
   if(action?.dataset.signedIn==='true')return
   nxGuestSlot(action||document.querySelector('#top .os-tools .os-account'))
   const notify=()=>materialsFrame?.contentWindow?.postMessage({
-    type:'gtm:submission-cases',ids:[...nxSubmissionCases.keys()]
+    type:'gtm:submission-cases',ids:[...nxSubmissionCases.keys()],
+    cards:[...nxSubmissionCases.values()].map(({id,name,slots})=>({
+      id,name,industry:slots.onepage.industry,scene:slots.onepage.scene,
+      assets:nxKinds.map(kind=>{
+        const {status,source_version,source_date,effective_at,withdrawn_at}=slots[kind]
+        return {kind,status,version:source_version,updated:source_date,effective:withdrawn_at||effective_at}
+      })
+    }))
   },'*')
-  materialsFrame.addEventListener('load',notify,{once:true})
+  if(!materialsFrame.dataset.nxListener){
+    materialsFrame.dataset.nxListener='1'
+    materialsFrame.addEventListener('load',nxNotifySubmission)
+  }
   notify()
 }
 
+let nxReadingSubmissions
 async function nxLoadSubmissions() {
   if(location.pathname!=='/gtm/live/')return
-  try {
-    const result=await nxFetch({path:'submissions'})
-    if(result.status!==200)return
-    nxSubmissionCases=nxSubmissionIndex(result.body)
-    nxNotifySubmission()
-  }catch{ /* A disabled inbox must never change the owner's existing workflow. */ }
+  if(nxReadingSubmissions)return nxReadingSubmissions
+  nxReadingSubmissions=(async()=>{
+    try {
+      const result=await nxFetch({path:'submissions'})
+      if(result.status!==200)throw Error()
+      nxSubmissionCases=nxSubmissionIndex(result.body)
+      nxNotifySubmission()
+      return nxSubmissionCases
+    }catch{
+      // Keep an already open picker intact, but never mark stale data as live.
+      if(nxSubmissionAllowed() && !nxAccess?.automatic)
+        materialsFrame.contentWindow?.postMessage('gtm:submission-stale','*')
+      return null
+    }
+  })().finally(()=>{nxReadingSubmissions=null})
+  return nxReadingSubmissions
 }
+window.addEventListener('focus',()=>{
+  if(nxSubmissionAllowed()&&!nxAccess?.automatic&&!document.querySelector('dialog.nx-batch[open]'))
+    void nxLoadSubmissions()
+})
 
 function nxSubmissionIndex(body) {
   if(body?.mode!=='submit-only'||!Array.isArray(body.items))throw Error('收件暂未开放。')
@@ -721,8 +779,19 @@ function nxSubmissionIndex(body) {
     if(row.slots[slot.kind])throw Error('收件位置有重复。')
     row.slots[slot.kind]=slot
   }
-  if(!cases.size||[...cases.values()].some(row=>Object.keys(row.slots).length!==4))throw Error('收件清单不完整。')
+  if([...cases.values()].some(row=>Object.keys(row.slots).length!==4))throw Error('收件清单不完整。')
   return cases
+}
+
+function nxSubmissionResult(receipt) {
+  const repeated=receipt.duplicate===true
+  const suffix=' · 收件编号 '+receipt.upload_id
+  const prefix=repeated?'重复提交，已沿用原收件编号。':''
+  const report=(state,text)=>({state,text:prefix+text+suffix})
+  if(receipt.verification==='unchanged')return report('same','内容与官网一致，无需更新')
+  if(receipt.verification==='conflict')return report('blocked','版本冲突，未发布。请核对版号、文件内容和日期')
+  const message=receipt.verification==='verified'?'自动核验通过，待确认发布':'已收件，暂无核验结果'
+  return report(repeated?'duplicate':'received',message)
 }
 
 async function nxSubmitFile(row,notify) {
@@ -736,7 +805,7 @@ async function nxSubmitFile(row,notify) {
   }
   const result=await nxPackTransfer({body:file},notify,{caseId,kind,version,date},submitter)
   if(result.status!==200)throw nxBatchError(result)
-  return {state:'received',text:'已收件，待管理员核验 · 收件编号 '+result.body.upload_id}
+  return nxSubmissionResult(result.body)
 }
 
 function showMaterialsPanel(main,content,active){
@@ -768,6 +837,95 @@ function showMaterialsPanel(main,content,active){
 const nxBatchNames={onepage:'一页图',pdf:'PDF',video:'视频',demo:'Demo',pack:'四素材整包'}
 const nxBatchVersion=/^v\d+(?:\.\d+){0,7}$/i
 const nxBatchKinds=kind=>kind==='pack'?nxKinds:[kind]
+
+// The top document owns the native chooser and file. The isolated catalogue
+// can request a draft picker and receive a receipt, never a File or a path.
+function nxCanPickDraft(caseId,kind) {
+  return nxCaseId(caseId) && Object.hasOwn(nxExtensions,kind) &&
+    !!nxAccess?.lifecycle && nxAccess.upload && nxAccess.cases.has(caseId) &&
+    nxAccess.managed.get(caseId)?.status==='draft'
+}
+
+function nxDraftVersions(name) {
+  const stem=name.replace(/\.nxpdf\.zip$/i,'.pdf').replace(/\.[^.]+$/,'')
+  return [...new Set([...stem.matchAll(/(?:^|[^a-z\d])(v\d+(?:\.\d+){0,7}(?:[-._](?!v\d)[a-z][a-z\d]*)?)(?=$|[^a-z\d])/gi)].map(match=>match[1]))]
+}
+
+async function nxDraftPicker({caseId,kind}={}) {
+  if(!nxCanPickDraft(caseId,kind))return {status:403}
+  if(nxUploadActive||document.querySelector('dialog.nx-batch'))return {status:429}
+  const dialog=document.createElement('dialog')
+  dialog.className='nx-batch'
+  dialog.setAttribute('aria-labelledby','nxd-heading')
+  dialog.innerHTML=`
+    <header><div><h2 id="nxd-heading">暂存草稿原件</h2><p data-context></p></div>
+      <button type="button" data-exit aria-label="取消暂存">×</button></header>
+    <div class="nxb-body">
+      <section class="nxb-pick"><div><strong></strong><p>最多 220 MiB。暂存后仍需核验和确认发布。</p></div>
+        <input type="file" hidden aria-label="草稿原件">
+        <button type="button" class="nxb-btn" data-pick>选择文件</button></section>
+      <div class="nxb-row" hidden><div class="nxb-head"><b></b></div>
+        <fieldset><label>原始版号<input type="text" maxlength="32" placeholder="例如 v1.2"></label>
+        <label>来源日期（选填）<input type="date"></label></fieldset></div>
+    </div>
+    <footer><div role="status">尚未选择文件</div>
+      <button type="button" class="nxb-btn nxb-primary" data-save disabled>暂存原件</button></footer>`
+  const get=s=>dialog.querySelector(s)
+  const file=get('input[type=file]'),version=get('input[type=text]'),date=get('input[type=date]')
+  const save=get('[data-save]'),pick=get('[data-pick]'),exit=get('[data-exit]'),msg=get('[role=status]')
+  const pack=kind==='pack'
+  get('[data-context]').textContent=caseId+' 号 · '+nxAccess.managed.get(caseId).title
+  get('strong').textContent=nxBatchNames[kind]
+  file.accept={onepage:'.jpg,.jpeg,.png',pdf:'.pdf,.nxpdf.zip',video:'.mp4',demo:'.zip',pack:'.zip'}[kind]
+  get('fieldset').hidden=pack
+  let busy=false
+  return new Promise(resolve=>{
+    function finish(result){
+      clearTimeout(idle)
+      dialog.close()
+      dialog.remove()
+      resolve(result)
+    }
+    const cancel=()=>{if(!busy)finish({status:200,body:{cancelled:true}})}
+    const idle=setTimeout(cancel,540000)
+    dialog.oncancel=e=>{e.preventDefault();cancel()}
+    exit.onclick=cancel
+    pick.onclick=()=>file.click()
+    file.onchange=()=>{
+      const f=file.files[0]
+      save.disabled=true
+      get('.nxb-row').hidden=true
+      if(!f)return
+      const versions=pack?[]:nxDraftVersions(f.name)
+      if(!f.size||f.size>220*1024*1024||!nxExtensions[kind].test(f.name)||f.name.length>160||
+         (kind==='demo'&&/\.nxpdf\.zip$/i.test(f.name))){
+        msg.textContent='请核对文件格式、文件名和大小。'
+        return
+      }
+      if(versions.length>1){msg.textContent='文件名含多个版号，请核对后再选择。';return}
+      version.value=versions[0]||''
+      version.readOnly=!!versions.length
+      date.value=''
+      get('b').textContent=f.name
+      get('.nxb-row').hidden=false
+      save.disabled=false
+      msg.textContent='仅暂存到 '+caseId+' 号草稿'
+    }
+    save.onclick=async()=>{
+      if(busy||!file.files[0])return
+      if(!nxCanPickDraft(caseId,kind))return finish({status:403})
+      if(!pack&&!nxVersion.test(version.value.trim())){msg.textContent='请填写文件原始版号。';return}
+      clearTimeout(idle)
+      busy=pick.disabled=exit.disabled=save.disabled=get('fieldset').disabled=true
+      msg.textContent='正在暂存，请保持页面打开…'
+      const result=await nxDispatch({op:'upload',params:{caseId,kind,file:file.files[0],version:version.value.trim(),date:date.value}})
+      if(result.status===200&&result.body?.kind===kind&&nxUploadId.test(result.body.upload_id))return finish(result)
+      finish({status:result.status===200?409:result.status,body:{error:nxBatchError(result).message}})
+    }
+    document.body.append(dialog)
+    dialog.showModal()
+  })
+}
 
 function nxBatchIndex(body) {
   const access=nxSetAccess(body?.capabilities)
@@ -1005,7 +1163,7 @@ async function nxBatchChoose(rows) {
 
 async function nxOpenBatch(preferred='',submitOnly=false) {
   if(document.querySelector('dialog.nx-batch'))return
-  if(submitOnly ? !nxSubmissionAllowed(preferred) : (!nxOwnerCanStagePack(preferred||'01')||!nxAccess.automatic))return
+  if(submitOnly ? !nxSubmissionAllowed(preferred) : (!nxOwnerCanStagePack(preferred||nxBatchTarget())||!nxAccess.automatic))return
   const verb=submitOnly?'提交材料':'上传核验'
   const dialog=document.createElement('dialog')
   dialog.className='nx-batch'
@@ -1041,7 +1199,7 @@ async function nxOpenBatch(preferred='',submitOnly=false) {
   if(submitOnly){
     publish.remove()
     get('#nx-batch-heading').textContent='提交材料'
-    get('footer p').textContent='无需登录。文件交到收件箱，管理员确认发布后才会更新官网。'
+    get('footer p').textContent='提交后自动核验。管理员确认发布后，官网才会更新。'
     inspect.textContent='管理员处理收件'
   }
   document.body.append(dialog)
@@ -1076,7 +1234,7 @@ async function nxOpenBatch(preferred='',submitOnly=false) {
     pause.hidden=!running
     go.textContent=running?'正在处理…':ready.length?verb+'（'+ready.length+'）':verb
     if(!running)summary.textContent=adding?'正在识别素材…':!rows.length?'尚未选择文件':
-      ['共 '+rows.length+' 件',readyCases&&'待发布 '+readyCases+' 个案例',count('received')&&'已收件 '+count('received'),count('done')&&'已更新 '+count('done'),count('same')&&'已跳过 '+count('same'),
+      ['共 '+rows.length+' 件',readyCases&&'待发布 '+readyCases+' 个案例',count('received')&&'已收件 '+count('received'),count('duplicate')&&'重复 '+count('duplicate'),count('blocked')&&'版本冲突 '+count('blocked'),count('done')&&'已更新 '+count('done'),count('same')&&'已跳过 '+count('same'),
         count('verify')&&'待复查 '+count('verify'),waiting&&'待补充 '+waiting,
         count('conflict')&&'冲突 '+count('conflict'),count('error')&&'失败 '+count('error'),
         count('pending')>waiting&&'待上传 '+(count('pending')-waiting)].filter(Boolean).join('　')
@@ -1098,7 +1256,7 @@ async function nxOpenBatch(preferred='',submitOnly=false) {
     if(!row.bar.hidden)row.bar.value=n
     row.controls.disabled=running||!editable(row)
     row.remove.disabled=running
-    if(row.state==='received')row.file=null
+    if(['received','duplicate','blocked'].includes(row.state))row.file=null
     if(row.state==='done'||row.state==='verify'||row.state==='same'){
       row.link.hidden=false
       row.file=null
@@ -1310,9 +1468,10 @@ async function nxOpenBatch(preferred='',submitOnly=false) {
     }finally{unlock()}
   }
   try {
-    cases=submitOnly?nxSubmissionCases:nxBatchIndex(await nxBatchGet('catalog'))
+    cases=submitOnly?await nxLoadSubmissions():nxBatchIndex(await nxBatchGet('catalog'))
+    if(!cases)throw Error('无法核对当前版本，请关闭后重试。')
     options(fallback,preferred)
-    get('[data-context]').textContent=(submitOnly?'待审核收件箱':'官网正式站')+' · '+cases.size+' 个案例可选，支持多选和追加'
+    get('[data-context]').textContent=(submitOnly?'自动核验':'官网正式站')+' · '+cases.size+' 个案例可选，支持多选和追加'
     refresh()
   }catch(e){get('[data-context]').textContent=e.message;summary.textContent='无法读取正式站，请稍后再试。'}
 }
