@@ -616,7 +616,7 @@ function renderTable(restore=false){
  if(embeddedInGtm&&nxCapabilities?.auto_update)nxOwnerActions();
  else if(embeddedInGtm&&nxSubmitIds&&!nxCapabilities){
   app.querySelector('.cat-actions').innerHTML='<button type="button" class="primary" data-nx="drop">'+ic('plus')+'批量提交</button>';
-  app.querySelector('.cat-note').textContent='点击素材查看版本历史。提交材料无需登录，管理员确认发布后才会更新官网。';
+  app.querySelector('.cat-note').textContent='点击素材查看版本历史。免登录提交后自动核验，管理员确认发布后更新官网。';
  }
  const cs=catalogState;
  const pool=nxCardRows(),statusOf=r=>nxManaged(r.id)?.status||'online';
@@ -656,7 +656,8 @@ function renderTable(restore=false){
  $('result-total').innerHTML=`<span>共 <b>${items.length}</b> 条</span>`;
  if(cs.term||cs.industry||cs.gap)$('result-total').innerHTML+=b('重置筛选','clear-filter','text');
  const asOf=publicDate(publicSnapshot?.asOf);
- $('snapshot').textContent=catalogConnected?'素材库现版 · 日期与历史合并已核快照':hasSnapshot?'官网快照 · '+(asOf||'日期待核')+'　｜　点材料格查看历史':'';
+ $('snapshot').textContent=nxGuestRows&&!nxCapabilities&&nxGuestCurrent?'官网当前版本　｜　点材料格查看历史':
+  nxGuestRows&&!nxCapabilities?'版本暂未同步，请重新加载':catalogConnected?'素材库现版 · 日期与历史合并已核快照':hasSnapshot?'官网快照 · '+(asOf||'日期待核')+'　｜　点材料格查看历史':'';
  $('catalog-pages').hidden=pages===1;
  $('page-number').textContent=cs.page+' / '+pages;
  $('catalog-pages').querySelector('[data-a="page:prev"]').disabled=cs.page===1;
@@ -689,8 +690,9 @@ const nxArchive=new Map(),nxPending=new Map(),nxSelections=new Map(),nxRecentTas
 const nxCaseId=value=>typeof value==='string'&&/^\d{2}$/.test(value);
 const nxRecordCase=item=>item&&(Object.hasOwn(item,'case_id')?item.case_id:'01');
 let nxCapabilities=null,nxModel=null,nxChecking=false;
-let nxSubmitIds=null,nxGuestRows=null;
+let nxSubmitIds=null,nxGuestRows=null,nxGuestCurrent=false;
 function nxGuestCatalog(ids,cards){
+ nxGuestCurrent=false;
  const fallback=official.filter(r=>ids.includes(r.id));
  if(!Array.isArray(cards)||cards.length!==ids.length)return fallback;
  const rows=[];
@@ -702,6 +704,7 @@ function nxGuestCatalog(ids,cards){
    assets:assets.map(a=>({status:a.status,version:publicVersion(a.version),updated:nxDay(a.updated),effective:nxDay(a.effective)})),
    base:assets.map((a,i)=>a.status==='current'?{i,site:routeFor(c.id,i),name:c.name+' · '+labels[i]}:null)});
  }
+ nxGuestCurrent=true;
  return rows;
 }
 const nxCanOpen=caseId=>nxCapabilities?.case_ids.includes(caseId)&&
@@ -901,11 +904,13 @@ async function nxInbox(){
  try{
   const {items}=await nxCall('inbox',{caseId:'01'});
   if(!Array.isArray(items))throw Error('收件清单不完整。');
-  panel.querySelector('p').textContent=items.length?'待处理 '+items.length+' 件。送核验后请在任务中预览并确认，原件不会直接上线。':'暂无待处理的收件。';
+  panel.querySelector('p').textContent=items.length?'共 '+items.length+' 件。可预览通过核验的材料，确认发布后官网生效。':'暂无待处理的收件。';
   for(const item of items){
    if(!nxCanOpen(item.case_id)||!Object.hasOwn(nxNames,item.kind))continue;
    const attrs=' data-id="'+esc(item.upload_id)+'" data-nx-case="'+esc(item.case_id)+'"';
-   panel.insertAdjacentHTML('beforeend','<div class="nx-line"><span><b>'+esc(item.case_id)+' · '+esc(byId(item.case_id)?.meta.name||'')+' · '+esc(nxNames[item.kind])+'</b>　'+esc(item.file)+'　'+esc(item.version||'整包')+'　'+esc(nxDay(item.at)||'')+'<br>收件编号 '+esc(item.upload_id)+'</span><button type="button" class="text" data-nx="reviewSubmission"'+attrs+'>送核验</button><button type="button" class="text" data-nx="discardSubmission"'+attrs+'>丢弃</button></div>');
+   const label={verified:'自动核验通过',unchanged:'与官网一致，无需更新',conflict:'版本冲突，未发布',stale:'官网已变更，请重新提交'}[item.verification]||'历史收件，尚未核验';
+   const prepare=item.verification&&item.verification!=='verified'?'':'<button type="button" class="text" data-nx="reviewSubmission"'+attrs+'>'+(item.verification?'准备预发布':'核验并预览')+'</button>';
+   panel.insertAdjacentHTML('beforeend','<div class="nx-line"><span><b>'+esc(item.case_id)+' · '+esc(byId(item.case_id)?.meta.name||'')+' · '+esc(nxNames[item.kind])+'</b>　'+esc(item.file)+'　'+esc(item.version||'整包')+'　'+esc(nxDay(item.at)||'')+'　'+esc(label)+'<br>收件编号 '+esc(item.upload_id)+'</span>'+prepare+'<button type="button" class="text" data-nx="discardSubmission"'+attrs+'>丢弃</button></div>');
   }
  }catch(error){panel.querySelector('p').textContent=error.message}
 }
@@ -922,7 +927,7 @@ async function nxProcessSubmission(button){
   if(action==='reviewSubmission'){
    if(result.case_id!==caseId||!result.job_id||result.auto_update)throw Error('请重新核对任务。');
    nxOpen(caseId,button,result.job_id);
-   nxNote('正在核验这份收件，确认发布前官网保持原样。');
+   nxNote('正在生成预发布，确认发布前官网保持原样。');
   }
   await nxInbox();
  }catch(error){
@@ -1538,11 +1543,31 @@ nxWork.addEventListener('close',()=>{
 
 window.addEventListener('message',event=>{
  if(embeddedInGtm&&event.source===window.parent&&event.origin===location.origin&&event.data==='gtm:close-local-video')nxClearLocal();
+ if(embeddedInGtm&&event.source===window.parent&&event.origin===location.origin&&event.data==='gtm:submission-stale'&&!nxCapabilities){
+  nxGuestCurrent=false;
+  if($('snapshot'))$('snapshot').textContent='版本暂未同步，请重新加载';
+ }
  if(embeddedInGtm&&event.source===window.parent&&event.origin===location.origin&&event.data?.type==='gtm:submission-cases'){
   const ids=event.data.ids;
   if(Array.isArray(ids)&&ids.every(nxCaseId)){
+   const refreshing=nxGuestRows!==null&&!nxCapabilities;
    nxGuestRows=nxGuestCatalog(ids,event.data.cards);
    nxSubmitIds=new Set(ids);
+   if(refreshing){
+    const oldScroll=$('table-box')?.scrollTop;
+    if($('table-box')){renderTable();$('table-box').scrollTop=oldScroll}
+    if(versionModal.open&&versionRow){
+     const row=byId(versionRow.id);
+     if(!row)versionModal.close();
+     else{
+      versionRow=row;
+      const i=Number(versionModal.querySelector('[aria-selected=true]').dataset.versionTab);
+      versionOpener=app.querySelector('[data-case-id="'+row.id+'"][data-version-kind="'+i+'"]');
+      selectVersion(i,false);
+     }
+    }
+    return;
+   }
    document.querySelector('dialog.nx-manage[open]')?.close();
    catalogState.scope='all';
    nxCapabilities=null;
