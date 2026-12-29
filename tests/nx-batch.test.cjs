@@ -13,15 +13,15 @@ function fixture() {
   const items=['01','02','03','04','05','06','07','08'].flatMap((case_id,i)=>
     ['onepage','pdf','video','demo'].map(kind=>({case_id,kind,name:i===0?'医院 AI 一体化':'样本'+i,
       handbook_id:case_id+'01',status:'current',release_id:'r_'+randomUUID(),source_version:kind==='demo'?null:'v1.1'})));
-  const capabilities={publication:'catalog',auto_update_cases:[...new Set(items.map(i=>i.case_id))],auto_update:true,environment:'production',case_ids:[...new Set(items.map(i=>i.case_id))],upload:true,review:true};
+  const capabilities={publication:'catalog',auto_update_cases:[...new Set(items.map(i=>i.case_id))],auto_update:true,confirm_publish:true,confirm:true,publish:true,environment:'production',case_ids:[...new Set(items.map(i=>i.case_id))],upload:true,review:true};
   const cases=ctx.nxBatchIndex({items,capabilities});
   const guess=(name,content='test',fallback='')=>ctx.nxBatchGuess(new File([content],name),cases,fallback);
   return {ctx,items,capabilities,cases,guess};
 }
 
-test('only a complete, enabled production catalogue allows an automatic replacement',()=>{
+test('only a complete, enabled production catalogue allows upload for explicit confirmation',()=>{
   const {ctx,items,capabilities}=fixture();
-  for(const extra of [{auto_update:false},{publication:'pilot'},{auto_update_cases:[]},{environment:'local'},{review:false},{upload:false}])
+  for(const extra of [{confirm_publish:false},{confirm:false},{publish:false},{auto_update:false},{publication:'pilot'},{auto_update_cases:[]},{environment:'local'},{review:false},{upload:false}])
     assert.throws(()=>ctx.nxBatchIndex({items,capabilities:{...capabilities,...extra}}));
   assert.throws(()=>ctx.nxBatchIndex({items:items.slice(1),capabilities}));
   assert.throws(()=>ctx.nxBatchIndex({items:items.slice(4),capabilities}));
@@ -157,4 +157,44 @@ test('submission-only scope never doubles as activation and can accept an unnumb
   cases.get('01').slots.demo.status='withdrawn'
   assert.ok(ctx.nxBatchReview(unknown,cases,true).error)
   assert.ok(ctx.nxBatchReview(guess('01-材料.pdf'),cases,true).error)
+})
+
+test('case verification never calls publish, and confirmation binds the returned preview and digest', async()=>{
+  const {ctx,cases,capabilities,guess}=fixture()
+  const row=guess('01-onepage_v1.8.png')
+  row.review=ctx.nxBatchReview(row,cases)
+  row.receipt={upload_id:randomUUID(),sha256:'a'.repeat(64)}
+  const task={task_id:'t_'+randomUUID(),case_id:'01',status:'frozen',checks:{passed:true},owner_candidate:true,
+    digest:'b'.repeat(64),preview_id:'p_'+randomUUID(),expires_at:new Date(Date.now()+3600000).toISOString(),
+    items:[{kind:'onepage',base_release_id:row.review.expected.onepage,diff:'changed',source_version:'v1.8',release_id:'r_'+randomUUID()}]}
+  ctx.capabilities=capabilities
+  vm.runInContext('nxAccess=nxSetAccess(capabilities);nxOwnerCanStagePack=()=>true',ctx)
+  const writes=[]
+  ctx.nxBatchGet=async(path,body)=>{
+    if(body){
+      writes.push(body.action)
+      assert.equal(path,'updates')
+      assert.equal(body.hashes[row.receipt.upload_id],row.receipt.sha256)
+      return {status:'ready',job_id:'c'.repeat(64),task_id:task.task_id,case_id:'01',auto_update:true}
+    }
+    if(path==='public')return {items:task.items.map(i=>({...i,case_id:'01',status:'current',presentation:{}}))}
+    assert.equal(path,'tasks/'+task.task_id)
+    return task
+  }
+  ctx.nxFetch=async req=>{
+    const body=JSON.parse(req.body)
+    writes.push(body.action)
+    assert.equal(req.path,'tasks/'+task.task_id+'/publish')
+    assert.equal(body.preview_id,task.preview_id)
+    assert.equal(body.digest,task.digest)
+    assert.equal(body.approval.redaction,true)
+    return {status:200,body:{...task,status:'published',effective_at:new Date().toISOString()}}
+  }
+  const result=await ctx.nxVerifyCase([row])
+  assert.equal(result.state,'verified')
+  assert.deepEqual(writes,['verify-for-publish'])
+  await assert.rejects(ctx.nxPublishCase({...task,expires_at:'2025-01-01'}))
+  assert.deepEqual(writes,['verify-for-publish'])
+  assert.equal((await ctx.nxPublishCase(result.task)).state,'done')
+  assert.deepEqual(writes,['verify-for-publish','confirm-publish'])
 })

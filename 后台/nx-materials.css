@@ -147,7 +147,7 @@ dialog.nx-batch::backdrop { background:rgba(15,35,63,.38); }
 .nx-batch .nxb-result { font-size:13px; color:#415d81; margin-top:5px; }
 .nx-batch .nxb-result a { color:#2256d8; white-space:nowrap; text-decoration:none; }
 .nx-batch [data-state=done] .nxb-result { color:#087351; }
-.nx-batch [data-state=working] .nxb-result { color:#1f53c7; }
+.nx-batch :is([data-state=verified],[data-state=working]) .nxb-result { color:#1f53c7; }
 .nx-batch :is([data-state=conflict],[data-state=verify],[data-state=error]) .nxb-result { color:#a24418; }
 .nx-batch progress { margin:7px 0 0; display:block; width:100%; height:7px; accent-color:#2659dd; }
 .nx-batch footer { border-top:1px solid #e1e9f3; background:#fafcff; }
