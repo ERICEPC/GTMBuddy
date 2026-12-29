@@ -20,6 +20,8 @@ function nxSetAccess(value) {
   const cases = Object.hasOwn(value,'case_ids') ? value.case_ids : ['01']
   if (!Array.isArray(cases) || !cases.every(nxCaseId)) return null
   return {
+    managed:new Map((Array.isArray(value.case_management)?value.case_management:[]).map(c=>[c.case_id,c])),
+    lifecycle:Array.isArray(value.case_management) && value.confirm_publish===true && value.publication==='catalog',
     confirmPublish:value.confirm_publish===true && value.confirm===true && value.publish===true,
     stage:['pilot','catalog'].includes(value.publication)?value.publication:null,
     pilotTask:value.pilot_task,
@@ -87,8 +89,9 @@ async function nxTaskAction(op, data, post) {
   if (task.draft_case && nxAccess.stage!=='catalog') return null
   const decision=nxDecision(data)
   if (!decision || decision.preview_id!==task.preview_id || decision.digest!==task.digest) return null
-  if (op==='confirmPublish' && nxAccess.confirmPublish && nxAccess.automatic &&
-      nxAccess.updateCases.has(data.caseId) && !task.draft_case && !task.same_release &&
+  if (op==='confirmPublish' && nxAccess.confirmPublish && (nxAccess.automatic || task.draft_case && nxAccess.lifecycle) &&
+      (task.draft_case ? nxAccess.lifecycle && nxAccess.managed.get(data.caseId)?.status==='draft'
+        : nxAccess.updateCases.has(data.caseId)) && !task.same_release &&
       ['frozen','confirmed','failed'].includes(task.status) && task.checks?.passed===true)
     return post('tasks/'+data.id+'/publish',nxPublishDecision(decision))
   if (op==='publish' && nxAccess.publish && task.status==='confirmed') return post(path,decision)
@@ -104,7 +107,27 @@ async function nxMaterialsRequest(op, data) {
   const post = (path, body = {}) => ({ path, method:'POST', body:JSON.stringify(body), type:'application/json' })
   if (op === 'catalog') return get(op)
   if (op === 'history' && nxCaseId(data.caseId) && nxKinds.includes(data.kind)) return get('history?case_id='+data.caseId+'&kind='+data.kind)
-  if (op==='claim' && nxAccess?.upload && nxAccess.review && nxAccess.vacant.has(data.caseId)) {
+  if ((op==='changeCase'||op==='createCase') && nxAccess?.lifecycle && nxAccess.upload && nxAccess.review && nxAccess.publish) {
+    const create=op==='createCase'
+    const card=nxAccess.managed.get(data.caseId)
+    if(!create && (!card || !nxCaseId(data.caseId) || !nxJobId.test(data.revision) ||
+      card.revision!==data.revision || !['edit','withdraw','restore_asset','offline','restore'].includes(data.action)))return null
+    const body=create?{}:{case_id:data.caseId,action:data.action,revision:data.revision}
+    if(create||data.action==='edit'){
+      const domain=data.placement==='domain'
+      if(domain)body.placement='domain'
+      for(const [key,max] of Object.entries(domain?{title:100,domain:64,summary:256}:{title:100,industry:64,scene:80,summary:256})){
+        const v=data[key]
+        if(typeof v!=='string'||(key!=='summary'&&!v.trim())||v.length>max)return null
+        body[key]=v.trim()
+      }
+    } else if(['withdraw','restore_asset'].includes(data.action)){
+      if(!nxKinds.includes(data.kind))return null
+      body.kind=data.kind
+    }
+    return post(create?'drafts':'cases',body)
+  }
+  if (op==='claim' && !nxAccess?.lifecycle && nxAccess?.upload && nxAccess.review && nxAccess.vacant.has(data.caseId)) {
     const body={case_id:data.caseId}
     const domain=nxAccess.stage==='catalog'&&data.placement==='domain'
     if(domain)body.placement='domain'
@@ -186,7 +209,7 @@ window.addEventListener('message', async event => {
   }
   if(data.op==='chooseUpload') {
     const id=data.params?.caseId
-    const valid=nxAccess?.automatic && (!id||nxCaseId(id)) && nxOwnerCanStagePack(id||'01')
+    const valid=nxAccess?.automatic && (!id||nxCaseId(id)) && nxOwnerCanStagePack(id||nxBatchTarget())
     if(valid)nxOpenBatch(id||'')
     port.postMessage({status:valid?200:403,body:{opened:!!valid}})
     port.close()
@@ -346,7 +369,7 @@ async function nxDispatch(data,progress) {
         result.body={items:result.body.items.filter(item=>nxSameCase(item,params.caseId))}
       }
       if(data.op==='separate'&&!nxSameCase(result.body,params.target))return {status:409}
-      if (['split','claim','task','inspect','freeze','recheck','confirm','reject','publish','confirmPublish','upload','submit','retry'].includes(data.op) &&
+      if (['changeCase','split','claim','task','inspect','freeze','recheck','confirm','reject','publish','confirmPublish','upload','submit','retry'].includes(data.op) &&
           !nxSameCase(result.body,params.caseId)) return {status:409}
     }
     return result
@@ -368,10 +391,14 @@ function nxOwnerCanStagePack(caseId='01') {
     nxAccess?.cases.has(caseId) && nxAccess.upload && nxAccess.review && (!!nxAccess.stage || (!nxAccess.confirm && !nxAccess.publish))
 }
 
+function nxBatchTarget() {
+  return nxAccess?.automatic ? nxAccess.updateCases.values().next().value : '01'
+}
+
 function nxSyncPackEntry() {
   const account=document.querySelector('#top .nx-owner-action')
   const button=document.querySelector('#top .nx-owner-pack')
-  if(!nxOwnerCanStagePack()) {
+  if(!nxOwnerCanStagePack(nxBatchTarget())) {
     button?.remove()
     const dialog=document.querySelector('dialog.nx-owner-upload')
     if(dialog?.open&&!nxUploadActive&&dialog.dataset.transferring!=='true')dialog.close()
@@ -697,7 +724,14 @@ function nxNotifySubmission() {
     }
   }
   const notify=()=>materialsFrame?.contentWindow?.postMessage({
-    type:'gtm:submission-cases',ids:[...nxSubmissionCases.keys()]
+    type:'gtm:submission-cases',ids:[...nxSubmissionCases.keys()],
+    cards:[...nxSubmissionCases.values()].map(({id,name,slots})=>({
+      id,name,industry:slots.onepage.industry,scene:slots.onepage.scene,
+      assets:nxKinds.map(kind=>{
+        const {status,source_version,source_date,effective_at,withdrawn_at}=slots[kind]
+        return {kind,status,version:source_version,updated:source_date,effective:withdrawn_at||effective_at}
+      })
+    }))
   },'*')
   materialsFrame.addEventListener('load',notify,{once:true})
   notify()
@@ -724,7 +758,7 @@ function nxSubmissionIndex(body) {
     if(row.slots[slot.kind])throw Error('收件位置有重复。')
     row.slots[slot.kind]=slot
   }
-  if(!cases.size||[...cases.values()].some(row=>Object.keys(row.slots).length!==4))throw Error('收件清单不完整。')
+  if([...cases.values()].some(row=>Object.keys(row.slots).length!==4))throw Error('收件清单不完整。')
   return cases
 }
 
@@ -1008,7 +1042,7 @@ async function nxBatchChoose(rows) {
 
 async function nxOpenBatch(preferred='',submitOnly=false) {
   if(document.querySelector('dialog.nx-batch'))return
-  if(submitOnly ? !nxSubmissionAllowed(preferred) : (!nxOwnerCanStagePack(preferred||'01')||!nxAccess.automatic))return
+  if(submitOnly ? !nxSubmissionAllowed(preferred) : (!nxOwnerCanStagePack(preferred||nxBatchTarget())||!nxAccess.automatic))return
   const verb=submitOnly?'提交材料':'上传核验'
   const dialog=document.createElement('dialog')
   dialog.className='nx-batch'
