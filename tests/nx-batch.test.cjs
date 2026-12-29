@@ -92,7 +92,7 @@ test('slow login uses the current toolbar and only retries the read-only session
   vm.runInContext('materialsFrame={isConnected:true,hidden:false}',ctx);
   await ctx.nxReviewAccount();
   assert.equal(calls,2);
-  assert.equal(button.textContent,'飞书管理员登录');
+  assert.equal(button.textContent,'材料管理登录');
   assert.equal(button.dataset.signedIn,'false');
 });
 
@@ -143,3 +143,18 @@ test('a failed background read cannot permanently remove the next upload',async(
   assert.equal((await ctx.nxDispatch({op:'catalog'})).status,403);
   assert.equal(vm.runInContext('nxAccess',ctx),null);
 });
+
+test('submission-only scope never doubles as activation and can accept an unnumbered current slot',()=>{
+  const {ctx,items,guess}=fixture()
+  const body={mode:'submit-only',items:items.map(({release_id,...row})=>row)}
+  const cases=ctx.nxSubmissionIndex(body)
+  assert.throws(()=>ctx.nxBatchIndex(body))
+  assert.throws(()=>ctx.nxSubmissionIndex({...body,items:body.items.slice(1)}))
+  assert.throws(()=>ctx.nxSubmissionIndex({...body,items:[...body.items,body.items[0]]}))
+  const unknown=guess('01-demo_v1.1.zip')
+  assert.ok(ctx.nxBatchReview(unknown,cases).error)
+  assert.equal(ctx.nxBatchReview(unknown,cases,true).error,'')
+  cases.get('01').slots.demo.status='withdrawn'
+  assert.ok(ctx.nxBatchReview(unknown,cases,true).error)
+  assert.ok(ctx.nxBatchReview(guess('01-材料.pdf'),cases,true).error)
+})
