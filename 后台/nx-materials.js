@@ -1,6 +1,7 @@
 'use strict'
 
 let materialsFrame
+let nxSubmissionCases=null
 const nxMaterialsApi = '/api/nx/materials/'
 const nxKinds = ['onepage', 'pdf', 'video', 'demo']
 const nxUuid = '[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}'
@@ -47,10 +48,10 @@ async function nxJobBody({ caseId, uploads, selected, updateKey }) {
   return { case_id:caseId, uploads:files, selected:kinds, idempotency_key:key }
 }
 
-async function nxFetch({ path, method='GET', body, type }, timeout=20000) {
+async function nxFetch({ path, method='GET', body, type, submitter }, timeout=20000) {
   const response = await fetch(nxMaterialsApi+path,{
     method, body, credentials:'same-origin', cache:'no-store', redirect:'error',
-    headers:type ? {'Content-Type':type} : {}, signal:AbortSignal.timeout(timeout)
+    headers:{...(type && {'Content-Type':type}),...(submitter && {'X-NX-Submitter':submitter})}, signal:AbortSignal.timeout(timeout)
   })
   return { status:response.status, body:await response.json().catch(() => null) }
 }
@@ -121,6 +122,11 @@ async function nxMaterialsRequest(op, data) {
        ...(data.outer!=null&&{outer:data.outer}),index:data.index,member:data.member,kind:data.kind,sha256:data.sha256,case_id:data.target,version:data.version,
        ...(data.date&&{source_date:data.date})})
   }
+  if (nxAccess.automatic && nxAccess.review && nxAccess.upload) {
+    if(op==='inbox')return get('submission-inbox')
+    if((op==='reviewSubmission'||op==='discardSubmission')&&nxUploadId.test(data.id))
+      return post('submission-inbox/'+data.id+'/'+(op==='reviewSubmission'?'review':'discard'))
+  }
   if (nxAccess.review && nxAccess.feishu) {
     if (op==='sourceList') return get('sources/feishu')
     if (op==='sourceJobRetry' && typeof data.id==='string' && nxJobId.test(data.id))return post('sources/feishu/jobs/'+data.id+'/retry')
@@ -165,6 +171,14 @@ window.addEventListener('message', async event => {
       data?.type !== 'gtm:nx01' || event.ports.length !== 1) return
   const [port] = event.ports
   // The frame may open a chooser. It can never select, approve or publish a file.
+  if(data.op==='chooseSubmission') {
+    const id=data.params?.caseId
+    const valid=nxSubmissionAllowed(id)
+    if(valid)nxOpenBatch(id||'',true)
+    port.postMessage({status:valid?200:403,body:{opened:valid}})
+    port.close()
+    return
+  }
   if(data.op==='chooseUpload') {
     const id=data.params?.caseId
     const valid=nxAccess?.automatic && (!id||nxCaseId(id)) && nxOwnerCanStagePack(id||'01')
@@ -177,11 +191,11 @@ window.addEventListener('message', async event => {
   finally { port.close() }
 })
 
-// Only the signed-in owner's top-level file control can initiate this protocol.
+// Files are supplied by the top-level chooser. Guest transfers use a distinct inbox.
 // The sandboxed catalogue keeps its existing request and response contract.
-async function nxPackTransfer(request, progress, params) {
+async function nxPackTransfer(request, progress, params, submitter) {
   const caseId=params?.caseId || '01', kind=params?.kind || 'pack'
-  const allowed=()=>nxOwnerCanStagePack(caseId) && (!params?.automatic || nxAccess.automatic)
+  const allowed=()=>submitter ? nxSubmissionAllowed(caseId) : nxOwnerCanStagePack(caseId) && (!params?.automatic || nxAccess.automatic)
   const file=request.body
   const hash=nxFileHash
   const MiB=1024*1024
@@ -193,13 +207,13 @@ async function nxPackTransfer(request, progress, params) {
     query.set('version',params.version)
     if(params.date)query.set('source_date',params.date)
   }
-  const path='uploads?'+query
+  const path=(submitter?'submissions/parts?':'uploads?')+query
   const invalid=()=>({status:409})
   const retry=async (req,timeout)=>{
     for(let attempt=0;;attempt++){
       if(!allowed())return {status:403}
       let result
-      try{result=await nxFetch(req,timeout)}catch{result={status:503}}
+      try{result=await nxFetch(submitter?{...req,submitter}:req,timeout)}catch{result={status:503}}
       if(attempt>=4||![408,429,500,502,503,504].includes(result.status))return result
       progress('连接暂时中断，正在重试。已收到的分片会保留。')
       await new Promise(resolve=>setTimeout(resolve,1500*2**attempt))
@@ -215,7 +229,7 @@ async function nxPackTransfer(request, progress, params) {
   // Older servers only implement the ordinary list. Never send them partial ZIPs.
   if(Array.isArray(data?.items)&&!data.kind){
     if(!allowed())return {status:403}
-    if(params?.automatic)return invalid()
+    if(submitter||params?.automatic)return invalid()
     const old=await nxFetch(request,590000)
     return old.status===200&&!verified(old.body)?invalid():old
   }
@@ -308,15 +322,15 @@ async function nxDispatch(data,progress) {
         (!batch && (params.automatic || params.caseId!=='01'||params.kind!=='pack'))))return {status:403}
     const parts=ownerPack && (batch || request.body.size>=8*1024*1024)
     const result = data.op==='catalog' ? await nxReadCatalog() : parts ? await nxPackTransfer(request,progress,params) :
-      await nxFetch(request,reserved || ['inspect','freeze','confirm','publish'].includes(data.op) ? 590000 : 20000)
+      await nxFetch(request,reserved || ['reviewSubmission','inspect','freeze','confirm','publish'].includes(data.op) ? 590000 : 20000)
     if(result.status===403&&data.op==='catalog')nxAccess=null
     if(result.status===401) {
       nxAccess=null
       const action=document.querySelector('#top .nx-owner-action')
       if(action) {
-        action.textContent='飞书管理员登录'
-        action.title='请使用已登记的材料管理员账号重新登录'
         action.dataset.signedIn='false'
+        nxGuestAction(action)
+        nxNotifySubmission()
       } else if (data.op==='catalog') {
         nxReviewAccount()
       }
@@ -355,7 +369,7 @@ function nxSyncPackEntry() {
   if(!nxOwnerCanStagePack()) {
     button?.remove()
     const dialog=document.querySelector('dialog.nx-owner-upload')
-    if(dialog?.open&&!nxUploadActive) dialog.close()
+    if(dialog?.open&&!nxUploadActive&&dialog.dataset.transferring!=='true')dialog.close()
     return
   }
   const automatic=nxAccess.automatic && typeof nxOpenBatch==='function'
@@ -551,7 +565,9 @@ function nxOpenPack() {
       if(typeof value==='number'){bar.hidden=false;bar.value=value}
       note(message)
     }
+    panel.dataset.transferring='true'
     const {status:code,body}=await nxDispatch({op:'upload',params:{caseId:'01',kind:'pack',file}},report)
+    delete panel.dataset.transferring
     busy=cancel.disabled=false
     if(code===200 && body?.case_id==='01' && body.kind==='pack' && nxUploadId.test(body.upload_id) &&
        body.file===file.name && body.size===file.size && /^[0-9a-f]{64}$/.test(body.sha256)) {
@@ -570,7 +586,7 @@ function nxOpenPack() {
     } else {
       fileInput.disabled=stage.disabled=false
       note(code===429?'上传忙，请等待当前上传完成。':code===400?'文件不符合规范，请检查文件名、格式与大小。':
-        code===409?'分片或整包核验未通过，请核对原件后重试。':
+        code===409?'未能核实暂存结果。分片或整包核验未通过，请核对原件后重试。':
         code===413?'原件或分片长度不符，请重新选择原件。':
         !bar.hidden&&code!==507?'暂存未完成。点击「暂存至 01 号」继续，或重新选择相同的 ZIP 续传。':
         code===507?'私有存储空间不足，请联系维护人员。':'未能核实暂存结果。请先在 01 号刷新任务，避免重复提交。',true)
@@ -588,7 +604,7 @@ function openMaterialsCatalog(){
 // Only the outer GTM document can initiate the existing Feishu login.
 // The opaque materials frame receives a refresh request, never an identity.
 async function nxReviewAccount() {
-  const slot=()=>document.querySelector('#top .os-tools .os-account')
+  const slot=()=>document.querySelector('#top .os-tools .os-account')||document.querySelector('#top .nx-guest')
   if (!slot() || location.pathname!=='/gtm/live/') return
   try {
     // A slow first dashboard render can replace the placeholder during login.
@@ -615,10 +631,15 @@ async function nxReviewAccount() {
     action.type='button'
     action.className='btn os-materials-shortcut nx-owner-action'
     action.dataset.signedIn=String(signedIn)
-    action.textContent=signedIn?'材料管理员 · 退出':'飞书管理员登录'
-    action.title=signedIn?'退出材料管理员登录':'仅限已登记管理员，操作范围由服务端授权'
+    if(signedIn){
+      action.textContent='材料管理员 · 退出'
+      action.title='退出材料管理员登录'
+    }else nxGuestAction(action)
     action.addEventListener('click',async()=>{
-      if(action.dataset.signedIn!=='true')return location.assign('/api/nx/auth/review')
+      if(action.dataset.signedIn!=='true'){
+        if(nxSubmissionAllowed())return nxOpenBatch('',true)
+        return location.assign('/api/nx/auth/review')
+      }
       if(nxUploadActive) {action.textContent='请等待上传完成'; return}
       action.disabled=true
       try {
@@ -640,6 +661,82 @@ async function nxReviewAccount() {
   } catch { /* No review integration on other deployments. */ }
 }
 
+// Public intake is available independently of the admin session check.
+function nxSubmissionAllowed(id='') {
+  return Boolean(nxSubmissionCases && (!id || nxSubmissionCases.has(id)) &&
+    location.pathname==='/gtm/live/' && (new URLSearchParams(location.hash.split('?')[1]).get('site')||'main')==='main' &&
+    materialsFrame?.isConnected && !materialsFrame.hidden)
+}
+
+function nxGuestAction(action) {
+  action.textContent=nxSubmissionCases?'提交材料':'材料管理登录'
+  action.title=nxSubmissionCases?'提交到收件箱，等待管理员核验':'仅供管理员处理材料'
+}
+
+function nxNotifySubmission() {
+  if(!nxSubmissionAllowed())return
+  const action=document.querySelector('#top .nx-owner-action')
+  if(action?.dataset.signedIn==='true')return
+  if(action)nxGuestAction(action)
+  else {
+    // Even if the administrator's SSO is offline, the public intake stays usable.
+    const placeholder=document.querySelector('#top .os-tools .os-account')
+    if(placeholder){
+      const open=document.createElement('button')
+      open.type='button'
+      open.className='btn os-materials-shortcut nx-owner-action nx-guest'
+      open.dataset.signedIn='false'
+      nxGuestAction(open)
+      open.addEventListener('click',()=>nxOpenBatch('',true))
+      placeholder.replaceWith(open)
+    }
+  }
+  const notify=()=>materialsFrame?.contentWindow?.postMessage({
+    type:'gtm:submission-cases',ids:[...nxSubmissionCases.keys()]
+  },'*')
+  materialsFrame.addEventListener('load',notify,{once:true})
+  notify()
+}
+
+async function nxLoadSubmissions() {
+  if(location.pathname!=='/gtm/live/')return
+  try {
+    const result=await nxFetch({path:'submissions'})
+    if(result.status!==200)return
+    nxSubmissionCases=nxSubmissionIndex(result.body)
+    nxNotifySubmission()
+  }catch{ /* A disabled inbox must never change the owner's existing workflow. */ }
+}
+
+function nxSubmissionIndex(body) {
+  if(body?.mode!=='submit-only'||!Array.isArray(body.items))throw Error('收件暂未开放。')
+  const cases=new Map()
+  for(const slot of body.items){
+    if(!nxCaseId(slot.case_id)||!nxKinds.includes(slot.kind)||!['current','missing','withdrawn'].includes(slot.status))
+      throw Error('无法核对收件范围。')
+    if(!cases.has(slot.case_id))cases.set(slot.case_id,{id:slot.case_id,name:slot.name,code:slot.handbook_id,slots:{}})
+    const row=cases.get(slot.case_id)
+    if(row.slots[slot.kind])throw Error('收件位置有重复。')
+    row.slots[slot.kind]=slot
+  }
+  if(!cases.size||[...cases.values()].some(row=>Object.keys(row.slots).length!==4))throw Error('收件清单不完整。')
+  return cases
+}
+
+async function nxSubmitFile(row,notify) {
+  const {file,kind,caseId,version,date}=row
+  if(!nxSubmissionAllowed(caseId))throw Error('收件暂未开放，请刷新后重试。')
+  const key='gtm-nx-submitter'
+  let submitter=sessionStorage.getItem(key)
+  if(!nxUploadId.test(submitter)){
+    submitter=crypto.randomUUID()
+    sessionStorage.setItem(key,submitter)
+  }
+  const result=await nxPackTransfer({body:file},notify,{caseId,kind,version,date},submitter)
+  if(result.status!==200)throw nxBatchError(result)
+  return {state:'received',text:'已收件，待管理员核验 · 收件编号 '+result.body.upload_id}
+}
+
 function showMaterialsPanel(main,content,active){
   content.hidden=active
   if(active&&!materialsFrame){
@@ -657,7 +754,10 @@ function showMaterialsPanel(main,content,active){
     if(!active)materialsFrame.contentWindow?.postMessage('gtm:close-local-video','*')
   }
   nxSyncPackEntry()
-  if(active)nxReviewAccount()
+  if(active){
+    if(document.querySelector('#top .os-tools'))nxLoadSubmissions()
+    nxReviewAccount()
+  }
   return active
 }
 
@@ -739,16 +839,17 @@ async function nxBatchZip(row) {
   row.versions=Object.fromEntries(plan.files.map(f=>[f.kind,f.version]))
 }
 
-function nxBatchReview(row,cases) {
+function nxBatchReview(row,cases,submitOnly=false) {
   const item=cases.get(row.caseId)
   if(row.issue)return {error:row.issue}
   if(!item)return {error:'请选择对应的官网案例。'}
   if(row.detected&&row.detected!==row.caseId)return {error:'案例与文件中的编号或名称不符。'}
   const kinds=nxBatchKinds(row.kind)
   const slots=kinds.map(k=>item.slots[k])
-  const unknown=slots.some(s=>s.status==='current'&&!s.source_version)
+  const unknown=!submitOnly&&slots.some(s=>s.status==='current'&&!s.source_version)
   const version=s=>s.status==='withdrawn'?'已撤下':s.status==='missing'?'空缺':s.source_version||'版号未登记'
-  const label=slots.map(slot=>nxBatchNames[slot.kind]+' '+version(slot)+' → '+(row.versions?.[slot.kind]||row.version||'待填')).join('　')
+  const label=slots.map(slot=>nxBatchNames[slot.kind]+(submitOnly?' · 官网 ':' ')+version(slot)+
+    (submitOnly?' · 提交版 ':' → ')+(row.versions?.[slot.kind]||row.version||'待填')).join('　')
   const error=slots.some(s=>s.status==='withdrawn')?'该位置已撤下，不能通过上传恢复。':
     row.kind!=='pack'&&(!nxBatchVersion.test(row.version)||row.version.length>64)?'请填写原始数字版号，例如 v1.2。':
     unknown&&!row.ownerCheck?'请核对官网原件，再确认是否覆盖。':''
@@ -865,8 +966,10 @@ async function nxBatchChoose(rows) {
   return skip
 }
 
-async function nxOpenBatch(preferred='') {
-  if(!nxOwnerCanStagePack(preferred||'01')||!nxAccess.automatic||document.querySelector('dialog.nx-batch'))return
+async function nxOpenBatch(preferred='',submitOnly=false) {
+  if(document.querySelector('dialog.nx-batch'))return
+  if(submitOnly ? !nxSubmissionAllowed(preferred) : (!nxOwnerCanStagePack(preferred||'01')||!nxAccess.automatic))return
+  const verb=submitOnly?'提交材料':'上传并更新官网'
   const dialog=document.createElement('dialog')
   dialog.className='nx-batch'
   dialog.setAttribute('aria-labelledby','nx-batch-heading')
@@ -896,6 +999,11 @@ async function nxOpenBatch(preferred='') {
   const get=s=>dialog.querySelector(s),pick=get('[data-pick]'),input=get('input[type=file]'),list=get('[data-list]')
   const go=get('[data-go]'),pause=get('[data-pause]'),summary=get('[data-summary]'),fallback=get('[data-default]')
   const drop=get('.nxb-pick'),exit=get('[data-exit]'),inspect=get('[data-inspect]')
+  if(submitOnly){
+    get('#nx-batch-heading').textContent='提交材料'
+    get('footer p').textContent='无需登录。文件交到收件箱，管理员确认发布后才会更新官网。'
+    inspect.textContent='管理员处理收件'
+  }
   document.body.append(dialog)
   dialog.showModal()
   let cases,rows=[],running=false,adding=false,stop=false
@@ -918,9 +1026,9 @@ async function nxOpenBatch(preferred='') {
     fallback.disabled=lock()
     go.disabled=lock()||!ready.length
     pause.hidden=!running
-    go.textContent=running?'正在处理…':ready.length?'上传并更新官网（'+ready.length+'）':'上传并更新官网'
+    go.textContent=running?'正在处理…':ready.length?verb+'（'+ready.length+'）':verb
     if(!running)summary.textContent=adding?'正在识别素材…':!rows.length?'尚未选择文件':
-      ['共 '+rows.length+' 件',count('done')&&'已更新 '+count('done'),count('same')&&'已跳过 '+count('same'),
+      ['共 '+rows.length+' 件',count('received')&&'已收件 '+count('received'),count('done')&&'已更新 '+count('done'),count('same')&&'已跳过 '+count('same'),
         count('verify')&&'待复查 '+count('verify'),waiting&&'待补充 '+waiting,
         count('conflict')&&'冲突 '+count('conflict'),count('error')&&'失败 '+count('error'),
         count('pending')>waiting&&'待上传 '+(count('pending')-waiting)].filter(Boolean).join('　')
@@ -929,7 +1037,12 @@ async function nxOpenBatch(preferred='') {
   exit.onclick=close
   dialog.addEventListener('cancel',e=>{if(lock())e.preventDefault()})
   dialog.onclose=()=>{rows=[];dialog.remove()}
-  inspect.onclick=()=>{close();nxOpenPack()}
+  inspect.onclick=()=>{
+    if(lock()||rows.length)return
+    close()
+    if(submitOnly)location.assign('/api/nx/auth/review')
+    else nxOpenPack()
+  }
   const state=(row,text,n)=>{
     row.el.dataset.state=row.state
     row.message.textContent=text
@@ -937,13 +1050,14 @@ async function nxOpenBatch(preferred='') {
     if(!row.bar.hidden)row.bar.value=n
     row.controls.disabled=running||!editable(row)
     row.remove.disabled=running
+    if(row.state==='received')row.file=null
     if(row.state==='done'||row.state==='verify'||row.state==='same'){
       row.link.hidden=false
       row.file=null
     }
   }
   function review(row) {
-    const check=row.review=nxBatchReview(row,cases)
+    const check=row.review=nxBatchReview(row,cases,submitOnly)
     row.el.querySelector('[data-old]').textContent=check.label||''
     row.checkLabel.hidden=!check.unknown
     if(!check.unknown)row.ownerCheck=row.check.checked=false
@@ -999,6 +1113,7 @@ async function nxOpenBatch(preferred='') {
     try {
       for(const file of files) {
         const row=nxBatchGuess(file,cases,fallback.value)
+        if(submitOnly&&/\.nxpdf\.zip$/i.test(file.name))row.issue='请提交导出后的 PDF。'
         try { await nxBatchZip(row) }
         catch(e){ row.issue=e.message?.includes('。')?e.message:'无法读取 ZIP，请核对文件和清单。' }
         // A row-specific entry must not silently target a different case.
@@ -1022,7 +1137,7 @@ async function nxOpenBatch(preferred='') {
   pause.onclick=()=>{stop=true;pause.disabled=true;pause.textContent='完成本件后停止'}
   const leave=e=>{e.preventDefault();e.returnValue=''}
   go.onclick=async()=>{
-    if(lock()||!cases||!nxAccess?.automatic)return
+    if(lock()||!cases||(submitOnly?!nxSubmissionAllowed():!nxAccess?.automatic))return
     const selected=rows.filter(row=>editable(row)&&!row.review.error)
     if(!selected.length)return
     running=true;stop=false;pause.disabled=false;pause.textContent='本件完成后停止'
@@ -1040,13 +1155,15 @@ async function nxOpenBatch(preferred='') {
         row.el.scrollIntoView({block:'nearest'})
         state(row,'准备上传…',0)
         try {
-          const report=skip.get(row)||await nxApplyUpload(row,row.review.expected,(msg,n)=>state(row,msg,n))
+          const notify=(msg,n)=>state(row,msg,n)
+          const report=skip.get(row)||(submitOnly?await nxSubmitFile(row,notify):await nxApplyUpload(row,row.review.expected,notify))
           row.state=report.state;state(row,report.text)
         } catch(e) {
           row.state='error'
           state(row,e.name==='TypeError'||e.name==='TimeoutError'?'网络中断，请重试。已接收的分片会保留。':e.message)
         }
       }
+      if(submitOnly)return
       materialsFrame?.contentWindow?.postMessage('gtm:refresh-materials','*')
       try {
         cases=nxBatchIndex(await nxBatchGet('catalog'))
@@ -1074,9 +1191,9 @@ async function nxOpenBatch(preferred='') {
     }
   }
   try {
-    cases=nxBatchIndex(await nxBatchGet('catalog'))
+    cases=submitOnly?nxSubmissionCases:nxBatchIndex(await nxBatchGet('catalog'))
     options(fallback,preferred)
-    get('[data-context]').textContent='官网正式站 · '+cases.size+' 个案例可选，支持多选和追加'
+    get('[data-context]').textContent=(submitOnly?'待审核收件箱':'官网正式站')+' · '+cases.size+' 个案例可选，支持多选和追加'
     refresh()
   }catch(e){get('[data-context]').textContent=e.message;summary.textContent='无法读取正式站，请稍后再试。'}
 }
